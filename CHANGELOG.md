@@ -1,5 +1,9 @@
 # Versões
 
+## v1.6.2
+- L1 e R1 (ou Page Up e Page Down) sobem e descem as telas com rolagem, como o perfil.
+- No perfil, o direcional volta até o topo.
+
 ## v1.6.1
 - Fundo dos jogos da PlayStation: a mesma arte da tela do PS5, com os personagens. Jogos já cadastrados precisam escolher a capa de novo.
 - Na busca de capas, o nome igual ao pesquisado aparece primeiro, venha da Steam ou da PlayStation.

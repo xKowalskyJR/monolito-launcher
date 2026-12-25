@@ -164,6 +164,15 @@ public sealed class SelfTest(MainForm form, string output)
         await Js("openProfile()");
         Check("perfil abre com nome, foto e estatísticas", await True("document.querySelector('.who .face') && /jogos/.test(document.querySelector('.who small').textContent)"));
         await Shot("04-perfil");
+        const string top = "overlays.at(-1).root.querySelector('.scroll').scrollTop";
+        await Press("next", "next");
+        Check("perfil: R1 desce a tela", await WaitFor(top + " > 100", 4));
+        await Press("prev", "prev", "prev");
+        Check("perfil: L1 volta ao topo", await WaitFor(top + " === 0", 4));
+        await Press("down", "down", "down", "down");
+        await Task.Delay(500);
+        await Press("up", "up", "up", "up", "up", "up", "up", "up");
+        Check("perfil: o direcional volta até o topo", await WaitFor(top + " === 0", 4));
         await Js("document.querySelector('.avatars .av').click()");
         Check("perfil: avatar pronto vira a foto", await WaitFor("state.settings.photo === 'avatars/astronauta.svg' && [...document.querySelectorAll('.avatars img')].every(i => i.naturalWidth > 0) && document.querySelector('#avatar img')?.naturalWidth > 0", 5));
         await Js("document.querySelector('.item.color').click()");

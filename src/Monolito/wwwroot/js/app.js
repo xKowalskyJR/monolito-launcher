@@ -274,7 +274,9 @@ function moveFocus(ov, dir) {
     const total = horizontal ? s : Math.round(main / 20) * 10000 + cross;
     if (total < score) { score = total; best = node; }
   }
-  if (best) setFocus(ov, best);
+  if (best) return setFocus(ov, best);
+  // nada mais acima: mostra o topo da tela, que não tem nada para selecionar
+  if (dir === 'up') ov.focused.closest('.scroll')?.scrollTo({ top: 0 });
 }
 
 function item(ov, parent, label, value, action, cls = '') {
@@ -642,7 +644,7 @@ function paintAvatar(node) {
 }
 
 function openProfile() {
-  const ov = openOverlay({ hints: [['ok', 'Escolher'], ['back', 'Voltar']] });
+  const ov = openOverlay({ hints: [['page', 'Subir e descer'], ['ok', 'Escolher'], ['back', 'Voltar']] });
   const panel = el('div', 'scroll panel profile');
   ov.root.append(panel);
   const s = state.settings;
@@ -957,6 +959,26 @@ function openControl() {
 }
 
 /* ---------- Comandos (teclado, controle) ---------- */
+// L1/R1: pula um trecho da tela, levando o foco junto
+function pageScroll(ov, dir) {
+  const box = ov.root.querySelector('.scroll');
+  if (!box) return;
+  const end = box.scrollHeight - box.clientHeight;
+  const target = Math.max(0, Math.min(end, box.scrollTop + dir * box.clientHeight * .75));
+  const frame = box.getBoundingClientRect(), scale = frame.height / box.offsetHeight;
+  const shown = focusables(ov).filter(n => box.contains(n)).find(n => {
+    const r = n.getBoundingClientRect(), y = (r.top - frame.top) / scale + box.scrollTop;
+    return y >= target && y + r.height / scale <= target + box.clientHeight;
+  });
+  if (shown) {
+    ov.focused?.classList.remove('focus');
+    document.activeElement?.blur();
+    ov.focused = shown;
+    shown.classList.add('focus');
+  }
+  box.scrollTo({ top: target });
+  Sound.play('move');
+}
 function command(cmd) {
   const ov = overlays.at(-1);
   if (cmd === 'control') {
@@ -966,6 +988,7 @@ function command(cmd) {
   }
   if (ov) {
     if (['up', 'down', 'left', 'right'].includes(cmd)) return moveFocus(ov, cmd);
+    if (cmd === 'prev' || cmd === 'next') return pageScroll(ov, cmd === 'prev' ? -1 : 1);
     if (cmd === 'ok') return ov.focused?.click();
     if (cmd === 'back') { Sound.play('back'); return closeOverlay(ov); }
     if (cmd === 'search' && ov.erase) return ov.erase();
@@ -1025,8 +1048,10 @@ function renderHints() {
   const list = overlays.length ? overlays.at(-1).hints || [] : [['options', 'Opções'], ['search', 'Buscar']];
   for (const [key, label] of list) {
     const d = el('div');
-    const b = el('b', state.device);
-    if (state.device === 'ps') b.innerHTML = glyph[key]; else b.textContent = glyph[key];
+    const wide = key === 'page'; // L1 R1 não cabe na bolinha
+    const b = el('b', wide ? '' : state.device);
+    if (wide) b.textContent = { ps: 'L1 R1', xbox: 'LB RB', key: 'PgUp PgDn' }[state.device];
+    else if (state.device === 'ps') b.innerHTML = glyph[key]; else b.textContent = glyph[key];
     d.append(b, el('span', '', label));
     box.append(d);
   }
