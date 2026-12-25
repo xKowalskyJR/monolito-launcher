@@ -1,5 +1,8 @@
 # Versões
 
+## v1.6.3
+- Ícone novo: o M entre duas colunas.
+
 ## v1.6.2
 - L1 e R1 (ou Page Up e Page Down) sobem e descem as telas com rolagem, como o perfil.
 - No perfil, o direcional volta até o topo.
