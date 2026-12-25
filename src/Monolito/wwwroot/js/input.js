@@ -5,7 +5,7 @@
     if (state.device !== d) { state.device = d; renderHints(); }
   };
 
-  const keys = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Escape: 'back', Backspace: 'back', KeyF: 'search', KeyO: 'options', KeyQ: 'prevTab', KeyE: 'nextTab', Home: 'control', ContextMenu: 'options' };
+  const keys = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Enter: 'ok', Escape: 'back', Backspace: 'back', KeyF: 'search', KeyO: 'options', Home: 'control', ContextMenu: 'options' };
 
   addEventListener('keydown', e => {
     if (e.altKey || e.ctrlKey || e.metaKey) return; // Alt+Tab, Alt+F4 etc. são do Windows
@@ -43,7 +43,7 @@
     command((e.deltaY || e.deltaX) > 0 ? 'right' : 'left');
   }, { passive: true });
 
-  const buttons = { 17: 'ok', 0: 'ok', 1: 'back', 2: 'search', 3: 'options', 4: 'prevTab', 5: 'nextTab', 9: 'options', 12: 'up', 13: 'down', 14: 'left', 15: 'right', 16: 'control', 8: 'control' };
+  const buttons = { 17: 'ok', 0: 'ok', 1: 'back', 2: 'search', 3: 'options', 9: 'options', 12: 'up', 13: 'down', 14: 'left', 15: 'right', 16: 'control', 8: 'control' };
   const directions = ['up', 'down', 'left', 'right'];
   const held = new Map(); // comando -> próximo instante de repetição
   let armed = false;      // só aceita depois que todos os botões foram soltos

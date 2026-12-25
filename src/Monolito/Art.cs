@@ -1,15 +1,23 @@
+using System.Net.Http.Headers;
 using System.Text.Json;
 
 namespace Monolito;
 
-/// <summary>Capas: cache local da Steam e, se permitido, a loja pública.</summary>
+public sealed record ArtChoice(string Source, string Id, string Name, string? Thumb);
+
+/// <summary>Capas: cache local da Steam, loja pública e (com a sua chave) SteamGridDB.</summary>
 public static class Art
 {
     public const string Host = "art.monolito";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
     private const string Cdn = "https://cdn.cloudflare.steamstatic.com/steam/apps/";
+    private const string GridDb = "https://www.steamgriddb.com/api/v2/";
+    private const string Still = "types=static&nsfw=false&mimes=image/png,image/jpeg";
 
     private static string Url(string file) => $"https://{Host}/{file}";
+
+    private static bool NetworkError(Exception e) =>
+        e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException or IOException;
 
     /// <summary>Copia uma imagem escolhida por você para a pasta do launcher.</summary>
     public static string Import(Store store, string source)
@@ -42,11 +50,77 @@ public static class Art
         game.Logo = Copy("logo", "logo.png");
     }
 
-    /// <summary>Preenche o que falta (ou tudo, com replace). Devolve se achou algo.</summary>
+    /// <summary>Preenche sozinho o que falta (ou tudo, com replace). Devolve se achou algo.</summary>
     public static async Task<bool> FetchAsync(Store store, Game game, bool replace)
     {
-        var appId = game.Source == "steam" ? game.AppId : await SearchAsync(game.Title);
-        if (appId == null) return false;
+        var found = false;
+        // com chave, o SteamGridDB vem primeiro porque tem capa quadrada
+        if (store.Settings.GridDbKey.Length > 0)
+        {
+            try
+            {
+                var path = game.Source == "steam" ? "steam/" + game.AppId : null;
+                if (path == null)
+                {
+                    var match = Best(await GridDbGamesAsync(store, game.Title), game.Title);
+                    if (match != null) path = "game/" + match.Id;
+                }
+                if (path != null) found = await FromGridDbAsync(store, game, path, replace);
+            }
+            catch (Exception e) when (NetworkError(e)) { /* segue com a loja da Steam */ }
+        }
+
+        var appId = game.Source == "steam" ? game.AppId : null;
+        if (appId == null)
+        {
+            try { appId = Best(await SteamSearchAsync(game.Title), game.Title)?.Id; }
+            catch (Exception e) when (NetworkError(e)) { }
+        }
+        if (appId == null) return found;
+        // o que o SteamGridDB já trocou não é trocado de novo
+        return await FromSteamAsync(store, game, appId, replace && !found) || found;
+    }
+
+    /// <summary>Jogos parecidos com o nome, para você escolher de qual vêm as imagens.</summary>
+    public static async Task<(List<ArtChoice> Items, string? Warning)> ChoicesAsync(Store store, string term)
+    {
+        var items = new List<ArtChoice>();
+        string? warning = null;
+        if (term.Trim().Length == 0) return (items, null);
+        if (store.Settings.GridDbKey.Length > 0)
+        {
+            try
+            {
+                var games = (await GridDbGamesAsync(store, term)).Take(6);
+                items.AddRange(await Task.WhenAll(games.Select(async g =>
+                    g with { Thumb = await GridDbImageAsync(store, $"grids/game/{g.Id}?dimensions=512x512,1024x1024&{Still}", "thumb") })));
+            }
+            catch (Exception e) when (NetworkError(e))
+            {
+                warning = e is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized }
+                    ? "A chave do SteamGridDB não foi aceita" : "O SteamGridDB não respondeu";
+            }
+        }
+        try { items.AddRange((await SteamSearchAsync(term)).Take(10)); }
+        catch (Exception e) when (NetworkError(e)) { warning ??= "Sem resposta da Steam. Confira a internet"; }
+        return (items, warning);
+    }
+
+    /// <summary>Troca as imagens pelas do resultado que você escolheu.</summary>
+    public static async Task<bool> ApplyAsync(Store store, Game game, string source, string id)
+    {
+        if (id.Length == 0 || !id.All(char.IsAsciiDigit)) return false;
+        try
+        {
+            return source == "griddb"
+                ? await FromGridDbAsync(store, game, "game/" + id, replace: true)
+                : await FromSteamAsync(store, game, id, replace: true);
+        }
+        catch (Exception e) when (NetworkError(e)) { return false; }
+    }
+
+    private static async Task<bool> FromSteamAsync(Store store, Game game, string appId, bool replace)
+    {
         var found = false;
 
         async Task<string?> Get(string? current, string kind, params string[] urls)
@@ -62,42 +136,98 @@ public static class Art
             return current;
         }
 
+        var before = (game.Cover, game.Hero);
         game.Cover = await Get(game.Cover, "cover", $"{Cdn}{appId}/library_600x900_2x.jpg", $"{Cdn}{appId}/library_600x900.jpg");
         game.Hero = await Get(game.Hero, "hero", $"{Cdn}{appId}/library_hero.jpg");
         game.Logo = await Get(game.Logo, "logo", $"{Cdn}{appId}/logo.png");
 
         // Jogos novos guardam as imagens em outro endereço; usa os dados da loja.
-        if (game.Cover == null || game.Hero == null)
+        if (game.Cover == null || game.Hero == null || (replace && (game.Cover, game.Hero) == before))
         {
             var (header, background) = await DetailsAsync(appId);
-            if (header != null) game.Cover = await Get(game.Cover, "cover", header);
-            if (background != null) game.Hero = await Get(game.Hero, "hero", background);
+            if (header != null && (game.Cover == null || game.Cover == before.Cover)) game.Cover = await Get(game.Cover, "cover", header);
+            if (background != null && (game.Hero == null || game.Hero == before.Hero)) game.Hero = await Get(game.Hero, "hero", background);
         }
+        return found;
+    }
+
+    private static async Task<bool> FromGridDbAsync(Store store, Game game, string path, bool replace)
+    {
+        var found = false;
+
+        async Task<string?> Get(string? current, string kind, string query)
+        {
+            if (current != null && !replace) return current;
+            var url = await GridDbImageAsync(store, query, "url");
+            var result = url == null ? null : await DownloadAsync(store, game.Id, kind, url);
+            if (result == null) return current;
+            found = true;
+            return result;
+        }
+
+        game.Cover = await Get(game.Cover, "cover", $"grids/{path}?dimensions=512x512,1024x1024&{Still}");
+        game.Hero = await Get(game.Hero, "hero", $"heroes/{path}?{Still}");
+        game.Logo = await Get(game.Logo, "logo", $"logos/{path}?types=static&nsfw=false&mimes=image/png");
         return found;
     }
 
     public static string Normalize(string s) =>
         new(s.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
 
-    private static async Task<string?> SearchAsync(string title)
+    // só aceita nome igual ou que comece igual, para não pôr a capa de outro jogo
+    public static ArtChoice? Best(IReadOnlyList<ArtChoice> items, string title)
     {
-        var url = "https://store.steampowered.com/api/storesearch/?l=portuguese&cc=BR&term=" + Uri.EscapeDataString(title);
-        try
-        {
-            using var doc = JsonDocument.Parse(await Http.GetStringAsync(url));
-            var items = doc.RootElement.GetProperty("items").EnumerateArray()
-                .Select(i => (Id: i.GetProperty("id").GetInt64().ToString(), Name: Normalize(i.GetProperty("name").GetString() ?? "")))
-                .ToList();
-            var wanted = Normalize(title);
-            if (wanted.Length == 0) return null;
-            // só aceita nome igual ou que comece igual, para não pôr a capa de outro jogo
-            return items.FirstOrDefault(i => i.Name == wanted).Id
-                ?? items.FirstOrDefault(i => i.Name.StartsWith(wanted, StringComparison.Ordinal)).Id;
-        }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
-        {
-            return null;
-        }
+        var wanted = Normalize(title);
+        if (wanted.Length == 0) return null;
+        return items.FirstOrDefault(i => Normalize(i.Name) == wanted)
+            ?? items.FirstOrDefault(i => Normalize(i.Name).StartsWith(wanted, StringComparison.Ordinal));
+    }
+
+    private static async Task<List<ArtChoice>> SteamSearchAsync(string title) =>
+        ParseSteamSearch(await Http.GetStringAsync("https://store.steampowered.com/api/storesearch/?l=portuguese&cc=BR&term=" + Uri.EscapeDataString(title)));
+
+    public static List<ArtChoice> ParseSteamSearch(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.GetProperty("items").EnumerateArray()
+            .Select(i => new ArtChoice("steam", i.GetProperty("id").GetInt64().ToString(), i.GetProperty("name").GetString() ?? "",
+                i.TryGetProperty("tiny_image", out var t) ? t.GetString() : null))
+            .ToList();
+    }
+
+    private static async Task<string> GridDbAsync(Store store, string query)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, GridDb + query);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", store.Settings.GridDbKey);
+        using var response = await Http.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsStringAsync();
+    }
+
+    private static async Task<List<ArtChoice>> GridDbGamesAsync(Store store, string title) =>
+        ParseGridDbGames(await GridDbAsync(store, "search/autocomplete/" + Uri.EscapeDataString(title)));
+
+    public static List<ArtChoice> ParseGridDbGames(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return doc.RootElement.GetProperty("data").EnumerateArray()
+            .Select(i => new ArtChoice("griddb", i.GetProperty("id").GetInt64().ToString(), i.GetProperty("name").GetString() ?? "", null))
+            .ToList();
+    }
+
+    /// <summary>Primeira imagem da lista (campo "url" ou "thumb"), ou nada.</summary>
+    public static string? FirstImage(string json, string field)
+    {
+        using var doc = JsonDocument.Parse(json);
+        foreach (var item in doc.RootElement.GetProperty("data").EnumerateArray())
+            if (item.TryGetProperty(field, out var value)) return value.GetString();
+        return null;
+    }
+
+    private static async Task<string?> GridDbImageAsync(Store store, string query, string field)
+    {
+        try { return FirstImage(await GridDbAsync(store, query), field); }
+        catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { return null; }
     }
 
     private static async Task<(string?, string?)> DetailsAsync(string appId)
@@ -109,7 +239,7 @@ public static class Art
             string? Get(string key) => data.TryGetProperty(key, out var v) ? v.GetString() : null;
             return (Get("header_image"), Get("background_raw"));
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or JsonException or KeyNotFoundException or InvalidOperationException)
+        catch (Exception e) when (NetworkError(e))
         {
             return (null, null);
         }
@@ -120,15 +250,15 @@ public static class Art
         try
         {
             using var response = await Http.GetAsync(url);
-            if (!response.IsSuccessStatusCode
-                || response.Content.Headers.ContentType?.MediaType?.StartsWith("image/") != true) return null;
-            var extension = response.Content.Headers.ContentType.MediaType == "image/png" ? ".png" : ".jpg";
+            var type = response.Content.Headers.ContentType?.MediaType;
+            if (!response.IsSuccessStatusCode || type?.StartsWith("image/") != true) return null;
+            var extension = type == "image/png" ? ".png" : ".jpg";
             // nome novo a cada download para a tela não mostrar a imagem antiga em cache
             var name = $"{gameId}-{kind}-{DateTime.UtcNow.Ticks:x}{extension}";
             await File.WriteAllBytesAsync(Path.Combine(store.ArtDir, name), await response.Content.ReadAsByteArrayAsync());
             return Url(name);
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or IOException)
+        catch (Exception e) when (NetworkError(e))
         {
             return null;
         }

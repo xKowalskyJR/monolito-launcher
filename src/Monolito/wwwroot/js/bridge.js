@@ -20,7 +20,7 @@ const Bridge = (() => {
 
   const names = ['Corrida Neon', 'Ilha Perdida', 'Estrada Infinita', 'Guardião', 'Órbita', 'Vale Sombrio'];
   const demo = {
-    settings: { name: 'Jogador', sounds: true, music: true, volume: 60, bootAnimation: true, minimizeOnPlay: true, returnOnExit: true, autostart: false, onlineArt: true, checkUpdates: true },
+    settings: { name: 'Jogador', sounds: true, music: true, volume: 60, bootAnimation: true, minimizeOnPlay: true, returnOnExit: true, autostart: false, onlineArt: true, checkUpdates: true, closeOnPlay: false, gridDbKey: '', photo: null, color: '#1b56d6', motto: '' },
     games: names.map((title, i) => ({ id: 'demo' + i, title, type: 'game', source: 'manual', playMinutes: i * 47, lastPlayed: 1000 - i }))
   };
 
@@ -33,6 +33,7 @@ const Bridge = (() => {
     }
     if (type === 'deleteGame') { demo.games = demo.games.filter(g => g.id !== data.id); return { games: demo.games }; }
     if (type === 'rescan') return { games: demo.games, added: 0 };
+    if (type === 'searchArt') return { items: [] };
     return {};
   }
 

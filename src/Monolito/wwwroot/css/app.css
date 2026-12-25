@@ -14,19 +14,18 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;outlin
 #home{position:absolute;inset:0;transition:opacity .25s,transform .35s var(--ease)}
 body.covered #home{opacity:0;transform:scale(.98);pointer-events:none}
 
-.tab{position:absolute;top:34px;font-size:30px;line-height:36px;opacity:.55;transition:opacity .2s;text-shadow:0 1px 6px #0006}
-.tab[data-tab=game]{left:78px}.tab[data-tab=media]{left:240px}
-.tab.on{opacity:1;font-weight:600}
+#brand{position:absolute;left:78px;top:34px;font-size:30px;line-height:36px;font-weight:600;text-shadow:0 1px 6px #0006}
 #topicons{position:absolute;right:70px;top:30px;display:flex;align-items:center;gap:41px}
 .ticon{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;transition:transform .15s var(--ease),background .15s}
 .ticon svg{width:30px;height:30px}
-#avatar{background:var(--accent);border:2px solid #fff;font-size:19px;font-weight:600}
+#avatar{background:var(--accent);border:2px solid #fff;font-size:19px;font-weight:600;overflow:hidden}
+#avatar img,.face img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}
 #clock{font-size:31px;min-width:80px;text-align:right;margin-left:30px}
-.ticon.focus,.tab.focus{opacity:1;background:#ffffff33;box-shadow:0 0 0 2px #fff}
-.tab.focus{border-radius:30px;padding:2px 18px;margin:-2px -18px}
+.ticon.focus{background:#ffffff33;box-shadow:0 0 0 2px #fff;transform:scale(1.14)}
+#avatar.focus{background:var(--accent)}
 
 #row{position:absolute;left:0;top:0}
-.tile{position:absolute;left:0;top:100px;width:148px;height:148px;border-radius:23px;overflow:hidden;transform-origin:0 0;transition:transform .32s var(--ease),opacity .25s;cursor:pointer;background:#222a3a;box-shadow:0 8px 24px #0007}
+.tile{position:absolute;left:0;top:100px;width:148px;height:148px;border-radius:23px;overflow:hidden;transform-origin:0 0;transition:transform .42s var(--ease),opacity .3s,translate .25s var(--ease),filter .25s,box-shadow .3s;cursor:pointer;background:#222a3a;box-shadow:0 8px 24px #0007}
 .tile img{width:100%;height:100%;object-fit:cover;object-position:center 10%;display:block}
 .tile .label{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:12px;font-size:19px;font-weight:600;line-height:1.15;overflow:hidden}
 .label svg{display:block;width:34%;height:34%;margin:0 auto 6px}
@@ -102,8 +101,8 @@ input.field.focus,input.field:focus{border-color:#fff;background:#ffffff26}
 .osk{position:absolute;left:calc(50% - 500px);bottom:80px;width:1000px;background:#141926;border-radius:22px;padding:24px;display:flex;flex-direction:column;gap:10px;box-shadow:0 30px 80px #000c;animation:up .25s var(--ease)}
 .osk .out{font-size:28px;min-height:54px;padding:6px 16px;background:#ffffff12;border-radius:10px;white-space:pre;overflow:hidden}
 .osk .keys{display:flex;gap:8px;justify-content:center}
-.key{min-width:84px;height:58px;border-radius:10px;background:#ffffff14;font-size:22px}
-.key.wide{min-width:190px}
+.key{flex:1 1 0;min-width:0;height:58px;border-radius:10px;background:#ffffff14;font-size:22px;transition:transform .14s var(--ease),background .14s,color .14s,scale .1s}
+.key.wide{flex:2 1 0}
 .key.focus{background:#fff;color:#10131b;transform:scale(1.08)}
 .results{left:88px;right:88px;top:200px;bottom:80px}
 
@@ -128,4 +127,50 @@ input.field.focus,input.field:focus{border-color:#fff;background:#ffffff26}
 #splash .glow{position:absolute;width:70vw;height:70vw;border-radius:50%;background:radial-gradient(circle,#2a68e855,#7b3fe422 40%,#0000 70%);animation:glow 2.4s var(--ease) both}
 @keyframes word{from{opacity:0;transform:scale(.92);letter-spacing:.9em}}
 @keyframes glow{from{opacity:0;transform:scale(.3)}}
+/* ---------- Perfil e busca de capas ---------- */
+.who{display:flex;align-items:center;gap:26px;padding:6px 4px 10px;flex:none}
+.face{width:112px;height:112px;flex:none;border-radius:50%;background:var(--accent);border:3px solid #fff;display:grid;place-items:center;font-size:46px;font-weight:600;overflow:hidden;transition:background .3s}
+.who strong{display:block;font-size:32px;font-weight:600}
+.who p{font-size:18px;opacity:.8;min-height:24px}
+.who small{font-size:15px;opacity:.6}
+input.field.searchbar{position:absolute;left:100px;top:122px;width:800px}
+.note{position:absolute;left:930px;top:136px;font-size:17px;opacity:.7}
+.art{grid-template-columns:repeat(auto-fill,300px);grid-auto-rows:170px}
+.art .card{width:300px}
+.art .card .pic{width:300px;height:113px;border-radius:12px}
+.art .card .pic img{object-fit:contain}
+.card em{display:block;font-style:normal;font-size:12px;opacity:.5}
+
+/* ---------- Movimento ---------- */
+.tile img,.card .pic img{transition:scale .45s var(--ease)}
+.card .pic{transition:box-shadow .2s}
+.card.focus .pic img{scale:1.07}
+.ticon svg{transition:rotate .35s var(--ease)}
+.ticon[data-act=settings].focus svg{rotate:60deg}
+button:active{scale:.96}
+.tile:active{filter:brightness(.85)}
+body:not(.pad) .tile:hover{translate:0 -7px;filter:brightness(1.14);box-shadow:0 18px 34px #000a}
+body:not(.pad) .tile:hover img{scale:1.09}
+body:not(.pad) .ticon:hover{transform:scale(1.14);background:#ffffff26}
+body:not(.pad) #avatar:hover{background:var(--accent)}
+body:not(.pad) .ticon[data-act=settings]:hover svg{rotate:60deg}
+body:not(.pad) #play:hover,body:not(.pad) #more:hover{transform:scale(1.05);background:#ffffff45}
+body:not(.pad) #play.focus:hover,body:not(.pad) #more.focus:hover{background:#fff}
+.tile.cur:not(.dim)::after{animation:breathe 2.8s ease-in-out infinite}
+@keyframes breathe{50%{box-shadow:inset 0 0 0 3px #fff,inset 0 0 18px 4px #fff5}}
+#bg .layer.on{animation:drift 36s ease-in-out infinite alternate}
+@keyframes drift{to{scale:1.06}}
+#rowtitle.in{animation-duration:.45s}
+#hero.in #herologo{animation:enter .5s var(--ease) backwards}
+#hero.in #actions{animation:enter .5s .07s var(--ease) backwards}
+.grid .card,.panel>*,.side .item,.cc .ccb{animation:enter .36s var(--ease) backwards;animation-delay:calc(var(--i,0)*28ms)}
+.results:not(.art) .card{animation:none}
+@keyframes enter{from{opacity:0;translate:0 16px}}
+.ov.leaving{animation:leave .19s ease forwards;pointer-events:none}
+.ov.leaving .side{animation:slideout .19s ease forwards}
+.ov.leaving .cc,.ov.leaving .osk{animation:down .19s ease forwards}
+@keyframes leave{to{opacity:0}}
+@keyframes slideout{to{translate:60px 0;opacity:0}}
+@keyframes down{to{translate:0 50px;opacity:0}}
+
 body.calm *{animation-duration:.001s!important;transition-duration:.001s!important}

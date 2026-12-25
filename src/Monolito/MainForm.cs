@@ -19,6 +19,7 @@ public sealed class MainForm : Form
     private readonly bool _windowed;
 
     public int ExitCode;
+    public bool CloseRequested;
     private readonly Controllers _controllers = new();
     private readonly System.Windows.Forms.Timer _psHold = new() { Interval = 800 };
     public Store Store => _store;
@@ -155,7 +156,7 @@ public sealed class MainForm : Form
     {
         await Task.Yield();
         var changed = false;
-        foreach (var game in _store.Visible.Where(g => g.Type == "game" && (g.Cover == null || g.Hero == null)).ToList())
+        foreach (var game in _store.Visible.Where(g => g.Cover == null || g.Hero == null).ToList())
             changed |= await Art.FetchAsync(_store, game, replace: false);
         if (!changed || IsDisposed) return;
         _store.SaveGames();
@@ -208,6 +209,7 @@ public sealed class MainForm : Form
                 return new { games = _store.Visible, added };
             case "saveSettings":
                 var settings = data.Deserialize<Settings>(Store.Json)!;
+                settings.GridDbKey = settings.GridDbKey?.Trim() ?? "";
                 if (settings.Autostart != _store.Settings.Autostart && _selfTest == null) SetAutostart(settings.Autostart);
                 _store.Settings = settings;
                 _store.SaveSettings();
@@ -222,6 +224,26 @@ public sealed class MainForm : Form
                 var found = await Art.FetchAsync(_store, game, replace: true);
                 _store.SaveGames();
                 return new { games = _store.Visible, found };
+            case "searchArt":
+                RequireOnline();
+                var (items, warning) = await Art.ChoicesAsync(_store, Field("term"));
+                return new { items, warning };
+            case "applyArt":
+                var chosen = Target();
+                RequireOnline();
+                var applied = await Art.ApplyAsync(_store, chosen, Field("source"), Field("choice"));
+                _store.SaveGames();
+                return new { games = _store.Visible, found = applied };
+            case "allArt":
+                RequireOnline();
+                var count = 0;
+                foreach (var each in _store.Visible.ToList())
+                    if (await Art.FetchAsync(_store, each, replace: true)) count++;
+                _store.SaveGames();
+                return new { games = _store.Visible, count };
+            case "keyPage":
+                GameRunner.Open("https://www.steamgriddb.com/profile/preferences/api");
+                return new { };
             case "launch":
                 var launched = Target();
                 _runner.Launch(launched);
@@ -258,6 +280,11 @@ public sealed class MainForm : Form
         }
     }
 
+    private void RequireOnline()
+    {
+        if (!_store.Settings.OnlineArt) throw new InvalidOperationException("A busca na internet está desligada nas configurações.");
+    }
+
     private static string CurrentVersion => Application.ProductVersion.Split('+')[0];
 
     private object PickFile(string kind)
@@ -279,7 +306,13 @@ public sealed class MainForm : Form
 
     private void OnGameStarted()
     {
-        if (_store.Settings.MinimizeOnPlay) WindowState = FormWindowState.Minimized;
+        if (_store.Settings.CloseOnPlay)
+        {
+            // no autoteste só anota o pedido, para o teste continuar
+            if (_selfTest != null) CloseRequested = true;
+            else Close();
+        }
+        else if (_store.Settings.MinimizeOnPlay) WindowState = FormWindowState.Minimized;
     }
 
     private void OnGameExited(Game game, int minutes)

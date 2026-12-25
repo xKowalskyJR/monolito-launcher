@@ -1,5 +1,13 @@
 # Versões
 
+## v1.2.0
+- Só jogos: a aba Mídia saiu.
+- Tela de perfil: foto, nome, frase, cor e estatísticas.
+- Ao abrir um jogo: minimizar, fechar o launcher ou deixar aberto.
+- Escolher as capas entre os resultados da internet; SteamGridDB opcional com a sua chave.
+- Teclado virtual corrigido (teclas saíam do painel).
+- Animações suaves e efeitos ao passar o mouse.
+
 ## v1.1.0
 - Nome novo: Monólito.
 - Controle lido direto pelo Windows (DualSense, DualShock 4 e Xbox), com touchpad.

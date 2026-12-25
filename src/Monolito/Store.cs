@@ -6,8 +6,8 @@ public sealed class Game
 {
     public string Id { get; set; } = "";
     public string Title { get; set; } = "";
-    public string Type { get; set; } = "game";     // game | media
-    public string Source { get; set; } = "manual"; // manual | steam | epic | builtin
+    public string Type { get; set; } = "game";     // só "game" aparece na tela
+    public string Source { get; set; } = "manual"; // manual | steam | epic
     public string? AppId { get; set; }
     public string? Path { get; set; }
     public string? Args { get; set; }
@@ -34,6 +34,11 @@ public sealed class Settings
     public bool Autostart { get; set; }
     public bool OnlineArt { get; set; } = true;
     public bool CheckUpdates { get; set; } = true;
+    public bool CloseOnPlay { get; set; }
+    public string GridDbKey { get; set; } = "";
+    public string? Photo { get; set; }
+    public string Color { get; set; } = "#1b56d6";
+    public string Motto { get; set; } = "";
 }
 
 public sealed class Store
@@ -53,17 +58,9 @@ public sealed class Store
         Directory.CreateDirectory(ArtDir);
         _libraryFile = System.IO.Path.Combine(dataDir, "library.json");
         _settingsFile = System.IO.Path.Combine(dataDir, "settings.json");
-        Games = Load<List<Game>>(_libraryFile) ?? DefaultApps();
+        Games = Load<List<Game>>(_libraryFile) ?? [];
         Settings = Load<Settings>(_settingsFile) ?? new Settings();
     }
-
-    private static List<Game> DefaultApps() => new (string Id, string Title, string Url)[]
-    {
-        ("youtube", "YouTube", "https://www.youtube.com/tv"),
-        ("netflix", "Netflix", "https://www.netflix.com"),
-        ("twitch", "Twitch", "https://www.twitch.tv"),
-        ("spotify", "Spotify", "https://open.spotify.com"),
-    }.Select(a => new Game { Id = a.Id, Title = a.Title, Type = "media", Source = "manual", Path = a.Url }).ToList();
 
     private static T? Load<T>(string file) where T : class
     {
@@ -90,7 +87,7 @@ public sealed class Store
     public void SaveGames() => Write(_libraryFile, Games);
     public void SaveSettings() => Write(_settingsFile, Settings);
 
-    public IEnumerable<Game> Visible => Games.Where(g => !g.Missing);
+    public IEnumerable<Game> Visible => Games.Where(g => !g.Missing && g.Type == "game"); // atalhos de mídia antigos ficam guardados, sem aparecer
     public Game? Find(string id) => Games.FirstOrDefault(g => g.Id == id);
 
     /// <summary>Cria ou atualiza com os campos que a tela pode editar.</summary>
@@ -103,7 +100,7 @@ public sealed class Store
             Games.Add(game);
         }
         game.Title = incoming.Title.Trim();
-        game.Type = incoming.Type == "media" ? "media" : "game";
+        game.Type = "game";
         if (game.Source == "manual")
         {
             game.Path = incoming.Path?.Trim().Trim('"');

@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://art.monolito; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://art.monolito https://*.steamstatic.com https://*.steamgriddb.com; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>Monólito</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="css/app.css">
@@ -13,12 +13,12 @@
 <div id="stage">
   <section id="home">
     <header id="top">
-      <button class="tab on" data-tab="game">Jogos</button>
-      <button class="tab" data-tab="media">Mídia</button>
+      <h1 id="brand">Jogos</h1>
       <div id="topicons">
         <button class="ticon" data-act="search" title="Buscar"></button>
         <button class="ticon" data-act="settings" title="Configurações"></button>
-        <button class="ticon" data-act="control" id="avatar" title="Central de controle"></button>
+        <button class="ticon" data-act="control" title="Central de controle"></button>
+        <button class="ticon" data-act="profile" id="avatar" title="Perfil"></button>
         <span id="clock"></span>
       </div>
     </header>

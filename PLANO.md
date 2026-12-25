@@ -30,7 +30,7 @@ A interface fala com o app por mensagens JSON (`postMessage`).
 
 ## Telas
 1. Abertura animada
-2. Início (abas Jogos e Mídia) igual à referência
+2. Início (só jogos) igual à referência
 3. Biblioteca em grade
 4. Opções do jogo (jogar, editar, favoritar, capas, ocultar)
 5. Cadastrar/editar jogo (com teclado virtual para o controle)

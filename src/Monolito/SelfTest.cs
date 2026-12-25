@@ -36,11 +36,17 @@ public sealed class SelfTest(MainForm form, string output)
     {
         if (!ok) _failures++;
         _report.AppendLine($"{(ok ? "OK   " : "FALHA")} {name}");
+        // grava na hora: se algo travar, dá para ver até onde foi
+        File.WriteAllText(Path.Combine(output, "andamento.txt"), _report.ToString());
     }
 
     private async Task<string> Js(string code)
     {
-        var r = await form.Core.ExecuteScriptWithResultAsync(code);
+
+        var call = form.Core.ExecuteScriptWithResultAsync(code);
+        if (await Task.WhenAny(call, Task.Delay(15000)) != call)
+            throw new TimeoutException("a tela parou de responder em: " + code);
+        var r = await call;
         if (!r.Succeeded) _errors.Add(code + " => " + r.Exception.Message);
         return r.ResultAsJson;
     }
@@ -125,7 +131,7 @@ public sealed class SelfTest(MainForm form, string output)
         store.Merge([], ["epic"]);
         Check("biblioteca: desinstalado some da lista mas é lembrado", store.Visible.All(g => g.Id != "epic-x") && store.Find("epic-x") != null);
         File.WriteAllText(Path.Combine(dir, "library.json"), "{quebrado");
-        Check("biblioteca: arquivo corrompido vira cópia", new Store(dir).Games.Count > 0 && Directory.GetFiles(dir, "library.json.corrompido-*").Length == 1);
+        Check("biblioteca: arquivo corrompido vira cópia", new Store(dir).Games.Count == 0 && Directory.GetFiles(dir, "library.json.corrompido-*").Length == 1);
     }
 
     private async Task Interface()
@@ -152,10 +158,21 @@ public sealed class SelfTest(MainForm form, string output)
         await Press("back", "back");
         Check("voltar fecha e retorna à fileira", await True("!overlays.length && state.zone === 'row'"));
 
-        await Press("nextTab");
-        Check("aba Mídia", await True("state.tab === 'media' && homeItems().some(i => i.title === 'YouTube')"));
-        await Shot("04-midia");
-        await Press("prevTab");
+        Check("só jogos: sem abas e sem atalhos de mídia", await True("!document.querySelector('.tab') && state.games.every(g => g.type === 'game')"));
+
+        await Js("openProfile()");
+        Check("perfil abre com nome, foto e estatísticas", await True("document.querySelector('.who .face') && /jogos/.test(document.querySelector('.who small').textContent)"));
+        await Shot("04-perfil");
+        var photo = Path.Combine(output, "foto.png");
+        File.Copy(Path.Combine(output, "01-inicio.png"), photo, true);
+        await Js($"state.settings.photo = {JsonSerializer.Serialize(Art.Import(form.Store, photo))}; applySettings()");
+        Check("perfil: a foto escolhida aparece no avatar", await WaitFor("document.querySelector('#avatar img')?.naturalWidth > 0", 5));
+        await Press("back");
+
+        await Js($"openArtPicker(state.games[0])");
+        Check("busca de capas traz resultados com imagem", await WaitFor("document.querySelector('.art .card img')?.naturalWidth > 0", 20));
+        await Shot("04b-capas");
+        await Press("back");
 
         await Js("openLibrary()");
         await Press("right", "down");
@@ -179,6 +196,7 @@ public sealed class SelfTest(MainForm form, string output)
         await Js("state.device = 'ps'; openEditor(null, 'game')");
         await Js("overlays.at(-1).root.querySelector('input').click()");
         Check("teclado virtual abre", await True("document.querySelector('.osk')"));
+        Check("teclado virtual cabe dentro do painel", await True("(() => { const b = document.querySelector('.osk').getBoundingClientRect(); return [...document.querySelectorAll('.key')].every(k => { const r = k.getBoundingClientRect(); return r.left >= b.left - 1 && r.right <= b.right + 1; }); })()"));
         await Press("ok", "right", "ok");
         await Shot("08-teclado");
         await Press("options");
@@ -211,6 +229,10 @@ public sealed class SelfTest(MainForm form, string output)
         simple[0] = 0x01; simple[1] = simple[2] = 128; simple[5] = 0x82;
         Check("dualsense modo simples: triângulo e direita", Controllers.ParseSony(simple, true, true)?.Buttons == (1u << 3 | 1u << 15));
         Check("relatório desconhecido é ignorado", Controllers.ParseSony(new byte[78], true, true) == null);
+        var steam = Art.ParseSteamSearch("""{"total":1,"items":[{"id":5,"name":"Dirt Town","tiny_image":"u"}]}""");
+        Check("capas: lê a busca da Steam e só aceita nome parecido", Art.Best(steam, "dirt town")?.Id == "5" && Art.Best(steam, "Outro Jogo") == null);
+        var sgdb = Art.ParseGridDbGames("""{"success":true,"data":[{"id":7,"name":"X"}]}""");
+        Check("capas: lê as respostas do SteamGridDB", sgdb is [{ Id: "7", Source: "griddb" }] && Art.FirstImage("""{"success":true,"data":[{"url":"a","thumb":"b"}]}""", "thumb") == "b" && Art.FirstImage("""{"success":true,"data":[]}""", "url") == null);
         Check("atualização: escolhe a maior versão", Updater.Latest(["abc\trefs/tags/v1.2.0", "def\trefs/tags/v1.10.0", "x\trefs/tags/teste"]) == new Version(1, 10, 0));
     }
 
@@ -229,7 +251,7 @@ public sealed class SelfTest(MainForm form, string output)
     // controle simulado: entra pelo mesmo caminho das mensagens do controle de verdade
     private async Task Controller()
     {
-        await Js("overlays.length && closeAll(); state.tab = 'game'; state.zone = 'row'; state.index = 1; buildRow(); render()");
+        await Js("overlays.length && closeAll(); state.zone = 'row'; state.index = 1; buildRow(); render()");
         await Pad([]);
         Check("controle: ícones trocam sozinhos para PlayStation", await True("state.device === 'ps' && document.querySelector('#hints b.ps svg')"));
         await Tap(15);
@@ -281,6 +303,7 @@ public sealed class SelfTest(MainForm form, string output)
 
     private async Task Launching()
     {
+        form.Store.Settings.CloseOnPlay = false;
         var folder = Path.Combine(output, "jogo-falso");
         Directory.CreateDirectory(folder);
         var exe = Path.Combine(folder, "jogofalso.exe");
@@ -299,9 +322,18 @@ public sealed class SelfTest(MainForm form, string output)
         for (var i = 0; i < 250 && !restored; i++, await Task.Delay(100))
             restored = minimized && form.WindowState == FormWindowState.Normal;
         Check("jogo fecha e o launcher volta", restored);
-        const string State = "JSON.stringify({ telas: overlays.map(o => o.root.className + ' ' + o.root.textContent.slice(0, 40)), aba: state.tab, fileira: homeItems().slice(0, 3).map(i => i.title), aviso: document.querySelector('#toast').textContent, ocupado: !!launch.busy })";
+        const string State = "JSON.stringify({ telas: overlays.map(o => o.root.className + ' ' + o.root.textContent.slice(0, 40)), fileira: homeItems().slice(0, 3).map(i => i.title), aviso: document.querySelector('#toast').textContent, ocupado: !!launch.busy })";
         Check("último jogado fica em primeiro na fileira", await WaitFor($"!overlays.length && homeItems()[1].id === '{game.Id}'"));
         _report.AppendLine("     estado: " + await Js(State));
+
+        form.Store.Settings.CloseOnPlay = true;
+        await Task.Delay(1600);
+        await Js($"launch(state.games.find(g => g.id === '{game.Id}'))");
+        for (var i = 0; i < 100 && !form.CloseRequested; i++) await Task.Delay(100);
+        Check("opção fechar ao jogar: pede para fechar quando o jogo abre", form.CloseRequested);
+        form.Store.Settings.CloseOnPlay = false;
+        await Task.Delay(8000);
+        await Js("closeAll()");
 
         await Js("launch({ id: 'nao-existe', title: 'x' })");
         Check("erro ao abrir mostra aviso e não trava", await WaitFor("document.querySelector('#toast.on') && !overlays.length"));
