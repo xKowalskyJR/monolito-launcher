@@ -164,6 +164,14 @@ public sealed class SelfTest(MainForm form, string output)
         await Js("openProfile()");
         Check("perfil abre com nome, foto e estatísticas", await True("document.querySelector('.who .face') && /jogos/.test(document.querySelector('.who small').textContent)"));
         await Shot("04-perfil");
+        await Js("document.querySelector('.avatars .av').click()");
+        Check("perfil: avatar pronto vira a foto", await WaitFor("state.settings.photo === 'avatars/astronauta.svg' && [...document.querySelectorAll('.avatars img')].every(i => i.naturalWidth > 0) && document.querySelector('#avatar img')?.naturalWidth > 0", 5));
+        await Js("document.querySelector('.item.color').click()");
+        Check("perfil: a cor abre o leque", await True("document.querySelectorAll('.fan .swatch').length === 10 && document.querySelector('.swatch.focus')"));
+        await Task.Delay(600);
+        await Shot("04c-perfil-cores");
+        await Press("right", "ok");
+        Check("perfil: escolher a cor no leque fecha e aplica", await True("!document.querySelector('.swatch') && document.querySelector('.item.color.focus') && state.settings.color !== '#1b56d6'"));
         var photo = Path.Combine(output, "foto.png");
         File.Copy(Path.Combine(output, "01-inicio.png"), photo, true);
         await Js($"state.settings.photo = {JsonSerializer.Serialize(Art.Import(form.Store, photo))}; applySettings()");

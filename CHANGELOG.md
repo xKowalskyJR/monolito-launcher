@@ -1,6 +1,8 @@
 # Versões
 
 ## v1.5.1
+- Perfil novo: cartão com a sua cor, números, pódio dos mais jogados, 12 avatares prontos e leque de cores.
+- Quadro de tempo jogado redesenhado, com quando você jogou pela última vez.
 - A busca de capas mostra até 50 resultados.
 - A busca na PlayStation Store mostra primeiro o jogo com o nome digitado (o GTA VI não aparecia).
 

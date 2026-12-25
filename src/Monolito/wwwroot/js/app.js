@@ -28,6 +28,15 @@ const scene = g => {
   return `radial-gradient(ellipse at 72% 32%,hsl(${h} 70% 55% / .85),transparent 45%),radial-gradient(ellipse at 40% 85%,hsl(${(h + 80) % 360} 60% 30% / .8),transparent 55%),linear-gradient(160deg,hsl(${(h + 200) % 360} 45% 22%),#070a12)`;
 };
 const playtime = m => !m ? '' : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
+// "hoje", "ontem", "há 3 dias"... a partir de segundos desde 1970
+function since(seconds) {
+  const day = ms => new Date(ms).setHours(0, 0, 0, 0);
+  const days = Math.round((day(Date.now()) - day(seconds * 1000)) / 86400000);
+  if (days < 1) return 'hoje';
+  if (days === 1) return 'ontem';
+  if (days < 30) return `há ${days} dias`;
+  return 'em ' + new Date(seconds * 1000).toLocaleDateString('pt-BR');
+}
 const sourceName = g => ({ steam: 'Steam', epic: 'Epic Games', manual: 'Adicionado por você' })[g.source] || '';
 const current = () => homeItems()[state.index];
 
@@ -115,7 +124,7 @@ function setBackground(item) {
 let shownKey = '';
 function renderHero() {
   const item = current();
-  const key = JSON.stringify([item.id || item.special, item.title, item.logo, item.playMinutes]);
+  const key = JSON.stringify([item.id || item.special, item.title, item.logo, item.playMinutes, item.lastPlayed]);
   setBackground(item);
   if (key === shownKey) return;
   shownKey = key;
@@ -137,8 +146,15 @@ function renderHero() {
   $('#play').textContent = item.special ? 'Abrir' : 'Jogar';
   $('#more').style.display = item.special ? 'none' : '';
   if (item.special) state.actIndex = 0;
-  $('#time').innerHTML = !item.special && item.playMinutes ? icon('clock') : '';
-  if ($('#time').innerHTML) $('#time').append(el('span', '', playtime(item.playMinutes)));
+  const time = $('#time');
+  time.textContent = '';
+  if (!item.special && item.playMinutes) {
+    const badge = el('i'), info = el('div');
+    badge.innerHTML = icon('clock');
+    info.append(el('small', '', 'Tempo jogado'), el('b', '', playtime(item.playMinutes)));
+    if (item.lastPlayed) info.append(el('span', '', 'Jogado ' + since(item.lastPlayed)));
+    time.append(badge, info);
+  }
 
   for (const node of [$('#rowtitle'), $('#hero')]) { node.classList.remove('in'); void node.offsetWidth; node.classList.add('in'); }
 }
@@ -598,7 +614,8 @@ function openSettings() {
 }
 
 /* ---------- Perfil ---------- */
-const COLORS = [['Azul', '#1b56d6'], ['Roxo', '#7b3fe4'], ['Vermelho', '#d63545'], ['Laranja', '#d9711f'], ['Verde', '#1f9d63'], ['Rosa', '#d63f8f'], ['Grafite', '#4a5266']];
+const COLORS = [['Azul', '#1b56d6'], ['Ciano', '#0e93ad'], ['Verde', '#1f9d63'], ['Dourado', '#b8860b'], ['Laranja', '#d9711f'], ['Vermelho', '#d63545'], ['Rosa', '#d63f8f'], ['Magenta', '#a62bb5'], ['Roxo', '#7b3fe4'], ['Grafite', '#4a5266']];
+const AVATARS = ['astronauta', 'robo', 'gato', 'raposa', 'fantasma', 'alien', 'coruja', 'caveira', 'controle', 'foguete', 'planeta', 'ninja'].map(n => `avatars/${n}.svg`);
 
 function paintAvatar(node) {
   const s = state.settings;
@@ -612,43 +629,121 @@ function paintAvatar(node) {
 }
 
 function openProfile() {
-  const ov = openOverlay({ hints: [['ok', 'Alterar'], ['back', 'Voltar']] });
-  ov.root.append(el('h2', '', 'Perfil'));
-  const panel = el('div', 'scroll panel');
+  const ov = openOverlay({ hints: [['ok', 'Escolher'], ['back', 'Voltar']] });
+  const panel = el('div', 'scroll panel profile');
   ov.root.append(panel);
   const s = state.settings;
 
+  // cartão do topo: avatar, nome e frase sobre a cor do perfil
   const who = el('div', 'who'), face = el('div', 'face'), text = el('div');
-  const title = el('strong'), motto = el('p'), stats = el('small');
-  text.append(title, motto, stats);
+  const title = el('strong'), motto = el('p'), count = el('small');
+  text.append(title, motto, count);
   who.append(face, text);
-  panel.append(who);
+  const stats = el('div', 'stats');
+  panel.append(who, stats);
+
+  const stat = (label, value, extra) => {
+    const card = el('div', 'stat');
+    card.append(el('em', '', label), el('b', '', value));
+    if (extra) card.append(el('span', '', extra));
+    stats.append(card);
+    return card;
+  };
+  const games = tabGames();
+  const minutes = games.reduce((sum, g) => sum + (g.playMinutes || 0), 0);
+  const ranked = games.filter(g => g.playMinutes).sort((a, b) => b.playMinutes - a.playMinutes);
+  stat('Tempo jogado', `${Math.floor(minutes / 60)}h`, minutes >= 1440 ? `${Math.floor(minutes / 1440)} dias jogando` : 'no total');
+  const last = [...games].filter(g => g.lastPlayed).sort((a, b) => b.lastPlayed - a.lastPlayed)[0];
+  stat('Jogou por último', last?.title || '—', last ? since(last.lastPlayed) : 'nenhum ainda');
+  const most = stat('Mais jogado', ranked[0]?.title || '—', ranked[0] ? playtime(ranked[0].playMinutes) : 'ainda sem horas');
+  most.classList.add('wide');
+  if (ranked[0]?.cover) { const img = el('img'); img.src = ranked[0].cover; most.prepend(img); }
+
+  if (ranked.length > 1) {
+    panel.append(el('h3', '', 'Seu pódio'));
+    const top = el('div', 'top');
+    ranked.slice(0, 4).forEach((g, i) => {
+      const row = el('div', 'rank');
+      const art = el('div', 'art');
+      if (g.cover) { const img = el('img'); img.src = g.cover; art.append(img); }
+      const info = el('div', 'info'), bar = el('i'), fill = el('u');
+      fill.style.width = Math.max(3, g.playMinutes / ranked[0].playMinutes * 100) + '%';
+      bar.append(fill);
+      info.append(el('span', '', g.title), bar);
+      row.append(el('b', '', String(i + 1)), art, info, el('em', '', playtime(g.playMinutes)));
+      top.append(row);
+    });
+    panel.append(top);
+  }
+
   const paint = () => {
     paintAvatar(face);
     title.textContent = s.name || 'Jogador';
     motto.textContent = s.motto || '';
-    const games = tabGames();
-    const minutes = games.reduce((sum, g) => sum + (g.playMinutes || 0), 0);
-    const most = [...games].sort((a, b) => (b.playMinutes || 0) - (a.playMinutes || 0))[0];
-    stats.textContent = [`${games.length} jogos`, `${Math.floor(minutes / 60)}h jogadas`, most?.playMinutes ? `mais jogado: ${most.title}` : ''].filter(Boolean).join(' · ');
+    count.textContent = `${games.length} jogos na biblioteca`;
+    avatars.querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.src || null) === (s.photo || null)));
   };
   const commit = () => { applySettings(); paint(); Bridge.call('saveSettings', s).catch(e => toast(e.message)); };
 
-  const name = textField(ov, panel, 'Nome', s.name, v => { s.name = v; commit(); });
-  const phrase = textField(ov, panel, 'Frase do perfil', s.motto, v => { s.motto = v; commit(); });
-  item(ov, panel, 'Escolher foto…', '', async () => {
+  panel.append(el('h3', '', 'Avatar'));
+  const avatars = el('div', 'avatars');
+  panel.append(avatars);
+  const choice = (node, src, label, action) => {
+    node.title = label;
+    if (src) node.dataset.src = src;
+    avatars.append(focusable(ov, node, () => { Sound.play('select'); action(); }));
+  };
+  for (const src of AVATARS) {
+    const b = el('button', 'av'), img = el('img');
+    img.src = src;
+    b.append(img);
+    choice(b, src, src.split('/').pop().replace('.svg', ''), () => { s.photo = src; commit(); });
+  }
+  const own = el('button', 'av text', 'Sua foto');
+  choice(own, s.photo && !AVATARS.includes(s.photo) ? s.photo : 'arquivo', 'Escolher uma foto do computador', async () => {
     const r = await Bridge.call('pickFile', { kind: 'image' });
-    if (r.url) { s.photo = r.url; commit(); }
-  });
-  item(ov, panel, 'Remover foto', '', () => { s.photo = null; commit(); });
-  const colorName = () => (COLORS.find(c => c[1] === s.color) || COLORS[0])[0];
-  const color = item(ov, panel, 'Cor do perfil', colorName(), () => {
-    s.color = COLORS[(COLORS.findIndex(c => c[1] === s.color) + 1) % COLORS.length][1];
-    color.value_.textContent = colorName();
+    if (!r.url) return;
+    s.photo = own.dataset.src = r.url;
     commit();
   });
+  choice(el('button', 'av text', 'Inicial'), null, 'Usar a letra do nome', () => { s.photo = null; commit(); });
+
+  panel.append(el('h3', '', 'Aparência e dados'));
+  // cor: o botão abre um leque com todas
+  const colorName = () => (COLORS.find(c => c[1] === s.color) || COLORS[0])[0];
+  const fan = el('div', 'fan');
+  const closeFan = () => { fan.textContent = ''; fan.classList.remove('open'); };
+  const color = item(ov, panel, 'Cor do perfil', colorName(), () => {
+    if (fan.childElementCount) return closeFan();
+    let current;
+    COLORS.forEach(([name, value], i) => {
+      const b = el('button', 'swatch');
+      const t = i / (COLORS.length - 1) * 2 - 1; // -1 na ponta esquerda, 1 na direita
+      b.title = name;
+      b.style.cssText = `--c:${value};--x:${t * 340}px;--y:${t * t * 46}px;--d:${i * 25}ms`;
+      b.classList.toggle('on', value === s.color);
+      if (value === s.color) current = b;
+      fan.append(focusable(ov, b, () => {
+        Sound.play('select');
+        s.color = value;
+        color.value_.textContent = name;
+        commit();
+        closeFan();
+        setFocus(ov, color, true);
+      }));
+    });
+    fan.classList.add('open');
+    setFocus(ov, current || fan.firstChild, true);
+    panel.scrollTop = panel.scrollHeight - panel.clientHeight - Math.max(0, panel.scrollHeight - fan.offsetTop - fan.offsetHeight - 160); // o leque inteiro na tela
+  });
+  color.classList.add('color');
+  panel.append(fan);
+
+  textField(ov, panel, 'Nome', s.name, v => { s.name = v; commit(); });
+  textField(ov, panel, 'Frase do perfil', s.motto, v => { s.motto = v; commit(); });
   paint();
-  setFocus(ov, name, true);
+  setFocus(ov, avatars.querySelector('.on') || avatars.firstChild, true);
+  panel.scrollTop = 0;
 }
 
 /* ---------- Escolher capas na internet ---------- */
