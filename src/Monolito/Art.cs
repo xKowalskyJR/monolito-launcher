@@ -130,8 +130,9 @@ public static class Art
         {
             if (source == "psn")
             {
+                game.Logo = null; // o logo antigo podia ser de outro jogo
                 if (!await FromPsnAsync(store, game, id, replace: true)) return false;
-                await LogoFromSteamAsync(store, game);
+                if (game.Logo == null) await LogoFromSteamAsync(store, game);
                 return true;
             }
             return source == "griddb"
@@ -141,7 +142,7 @@ public static class Art
         catch (Exception e) when (NetworkError(e)) { return false; }
     }
 
-    /// <summary>A PlayStation não tem logo separado: pega o da Steam só se o nome bater.</summary>
+    /// <summary>Quando a PlayStation não tem o logo, pega o da Steam, só se o nome bater.</summary>
     private static async Task LogoFromSteamAsync(Store store, Game game)
     {
         game.Logo = null; // o logo antigo podia ser de outro jogo
@@ -169,7 +170,21 @@ public static class Art
 
         game.Cover = await Get(game.Cover, "cover", square);
         game.Hero = await Get(game.Hero, "hero", wide);
+        if (game.Logo == null || replace) game.Logo = await Get(game.Logo, "logo", await PsnLogoAsync(id));
         return found;
+    }
+
+    // o logo só aparece na página do produto (jogos de PS4 e PS5)
+    private static async Task<string?> PsnLogoAsync(string id)
+    {
+        try { return PsnLogo(await Http.GetStringAsync("https://store.playstation.com/pt-br/product/" + id)); }
+        catch (Exception e) when (NetworkError(e)) { return null; }
+    }
+
+    public static string? PsnLogo(string page)
+    {
+        var match = Regex.Match(page, "\"role\":\"LOGO\",\"type\":\"IMAGE\",\"url\":\"(https://image\\.api\\.playstation\\.com/[^\"\\\\?]+)\"");
+        return match.Success ? match.Groups[1].Value + "?w=800" : null;
     }
 
     private static async Task<List<ArtChoice>> PsnSearchAsync(string title)
@@ -214,7 +229,7 @@ public static class Art
             .OrderByDescending(e => Relevance(Text(e, "name"), term))
             .ThenByDescending(e => Text(e, "game_contentType") == "Jogo completo")
             .ThenByDescending(Ps5)
-            .Select(e => new ArtChoice("psn", Text(e, "id"), Text(e, "name"), Image(e, 10) + "?w=240"))
+            .Select(e => new ArtChoice("psn", Text(e, "id"), Text(e, "name"), Psn + "container/BR/pt/999/" + Text(e, "id") + "/image?w=240&h=240"))
             .DistinctBy(c => Normalize(c.Name))
             .ToList();
     }
@@ -224,7 +239,19 @@ public static class Art
     {
         var wanted = Normalize(CleanTerm(term));
         var found = Normalize(CleanTerm(name));
-        return wanted.Length == 0 ? 0 : found == wanted ? 2 : found.StartsWith(wanted, StringComparison.Ordinal) ? 1 : 0;
+        return wanted.Length == 0 ? 0 : found == wanted ? 2 : StartsWithWords(name, wanted) ? 1 : 0;
+    }
+
+    // o nome começa pelas palavras buscadas? "vi" não pode casar com o começo de "Vice City"
+    private static bool StartsWithWords(string name, string wanted)
+    {
+        var start = "";
+        foreach (var word in Regex.Split(CleanTerm(name), @"[^\p{L}\p{Nd}]+"))
+        {
+            start += Normalize(word);
+            if (start.Length >= wanted.Length) return start == wanted;
+        }
+        return false;
     }
 
     /// <summary>Tira do nome o que atrapalha a busca: ™, versão do executável, abreviações.</summary>
@@ -309,7 +336,7 @@ public static class Art
         var wanted = Normalize(CleanTerm(title));
         if (wanted.Length == 0) return null;
         return items.FirstOrDefault(i => Normalize(i.Name) == wanted)
-            ?? items.FirstOrDefault(i => Normalize(i.Name).StartsWith(wanted, StringComparison.Ordinal));
+            ?? items.FirstOrDefault(i => StartsWithWords(i.Name, wanted));
     }
 
     private static async Task<List<ArtChoice>> SteamSearchAsync(string title) =>

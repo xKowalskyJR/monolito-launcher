@@ -405,6 +405,19 @@ function openEditor(original) {
   setFocus(ov, original ? title : focusables(ov)[2] || title, true);
 }
 
+// miniatura que falhou tenta mais uma vez; se falhar de novo, some o ícone de imagem quebrada
+function thumbImage(src) {
+  const img = el('img');
+  let retried = false;
+  img.onerror = () => {
+    if (retried) return img.replaceWith(el('div', 'nothumb', 'Sem miniatura'));
+    retried = true;
+    setTimeout(() => img.src = src, 1500);
+  };
+  img.src = src;
+  return img;
+}
+
 const sourceLabel = found => ({ psn: 'PlayStation', steam: 'Steam', griddb: 'SteamGridDB' })[found.source];
 const SLOTS = [
   ['cover', 'Ícone', 'O quadrado na fileira de jogos'],
@@ -470,7 +483,7 @@ function coverPicker(ov, panel, g) {
       picks.textContent = '';
       r.items.forEach(found => {
         const b = el('button', 'pick');
-        if (found.thumb) { const img = el('img'); img.src = found.thumb; b.append(img); }
+        if (found.thumb) b.append(thumbImage(found.thumb));
         b.append(el('small', '', found.name), el('em', '', sourceLabel(found)));
         picks.append(focusable(ov, b, () => { Sound.play('select'); apply(found, ++asked).catch(e => note.textContent = e.message); }));
       });
@@ -767,7 +780,7 @@ function openArtPicker(game) {
       r.items.forEach((found, i) => {
         const c = el('button', 'card');
         const pic = el('div', 'pic');
-        if (found.thumb) { const img = el('img'); img.src = found.thumb; pic.append(img); }
+        if (found.thumb) pic.append(thumbImage(found.thumb));
         else pic.append(el('div', 'label', found.name));
         c.append(pic, el('small', '', found.name), el('em', '', sourceLabel(found)));
         c.style.setProperty('--i', Math.min(i, 14));

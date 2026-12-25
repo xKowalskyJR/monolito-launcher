@@ -181,6 +181,9 @@ public sealed class SelfTest(MainForm form, string output)
         await Js($"openArtPicker(state.games[0])");
         Check("busca de capas traz resultados com imagem", await WaitFor("document.querySelector('.art .card img')?.naturalWidth > 0", 20));
         await Shot("04b-capas");
+        await Js("const q = overlays.at(-1).root.querySelector('.searchbar'); q.value = 'Grand Theft Auto VI'; q.onchange()");
+        Check("capas: as miniaturas do GTA VI carregam", await WaitFor("(() => { const i = [...document.querySelectorAll('.art .card img')].slice(0, 4); return /Auto VI/.test(document.querySelector('.art .card')?.textContent) && i.length === 4 && i.every(x => x.naturalWidth > 0); })()", 25));
+        await Shot("04d-capas-gta6");
         await Press("back");
 
         await Js("openLibrary()");
@@ -273,7 +276,14 @@ public sealed class SelfTest(MainForm form, string output)
         Check("atualização: troca os arquivos e limpa os antigos", File.ReadAllText(Path.Combine(velho, "a.dll")) == "novo"
             && File.Exists(Path.Combine(velho, "sub", "b.txt")) && !Directory.Exists(novo) && Directory.GetFiles(velho, "*.velho").Length == 0);
         var psn = Art.ParsePsnSearch("""{"links":[{"id":"A-1","name":"Jogo™","game_contentType":"Jogo completo","playable_platform":["PS4™"],"images":[{"type":10,"url":"q4"}]},{"id":"A-2","name":"Jogo","game_contentType":"Jogo completo","playable_platform":["PS5"],"images":[{"type":10,"url":"q5"}]},{"id":"B","name":"Sem arte","images":[{"type":1,"url":"x"}]}]}""");
-        Check("capas: PlayStation prefere PS5, sem repetir e sem item sem arte", psn is [{ Id: "A-2", Thumb: "q5?w=240" }]);
+        Check("capas: PlayStation prefere PS5, sem repetir e sem item sem arte", psn is [{ Id: "A-2", Thumb: var thumb }] && thumb!.EndsWith("/A-2/image?w=240&h=240"));
+        Check("capas: acha o logo na página da PlayStation", Art.PsnLogo("""x{"role":"LOGO","type":"IMAGE","url":"https://image.api.playstation.com/a/l.png"}y""") == "https://image.api.playstation.com/a/l.png?w=800" && Art.PsnLogo("nada") == null);
+        var six = new Game { Id = "gta6" };
+        var lojaSeis = new Store(Path.Combine(output, "loja6"));
+        await Art.ApplyAsync(lojaSeis, six, "psn", "EP1004-PPSA01547_00-GTAVISTANDARD001");
+        Check("capas: GTA VI vem com ícone, fundo e o logo dele", six is { Cover: not null, Hero: not null, Logo: not null });
+        var other = new List<ArtChoice> { new("steam", "1", "Grand Theft Auto: Vice City – The Definitive Edition", null) };
+        Check("capas: GTA VI não pega o logo do Vice City", Art.Best(other, "Grand Theft Auto VI") == null && Art.Best(other, "Grand Theft Auto: Vice City") != null);
         var buried = Art.ParsePsnSearch("""{"links":[{"id":"V","name":"Saga V","game_contentType":"Jogo completo","images":[{"type":10,"url":"a"}]},{"id":"VI","name":"Saga VI","game_contentType":"Conjunto","images":[{"type":10,"url":"b"}]}]}""", "saga vi");
         Check("capas: o nome buscado vem primeiro, mesmo sendo conjunto", buried is [{ Id: "VI" }, { Id: "V" }] && Art.Best(buried, "saga vi")?.Id == "VI");
         var live = (await Art.ChoicesAsync(new Store(Path.Combine(output, "loja")), "Grand Theft Auto VI")).Items;

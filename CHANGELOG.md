@@ -1,5 +1,10 @@
 # Versões
 
+## v1.5.2
+- Jogos da PlayStation vêm com o logo oficial quando a loja tem (GTA VI, por exemplo).
+- Miniaturas da PlayStation leves (não ficam mais quebradas).
+- O logo do Vice City não é mais colocado no GTA VI.
+
 ## v1.5.1
 - Perfil novo: cartão com a sua cor, números, pódio dos mais jogados, 12 avatares prontos e leque de cores.
 - Quadro de tempo jogado redesenhado, com quando você jogou pela última vez.

@@ -195,6 +195,7 @@ input.field.searchbar{position:absolute;left:100px;top:122px;width:800px}
 .slot span{font-size:13px;opacity:.7;line-height:1.25;min-height:33px}
 .slot em{font-style:normal;font-size:13px;font-weight:600;margin-top:4px}
 .slot.focus{background:#fff;color:#10131b;transform:scale(1.04)}
+.nothumb{height:58px;display:grid;place-items:center;font-size:12px;opacity:.5}
 .picks{display:flex;flex-wrap:wrap;gap:10px;flex:none}
 .picks:empty{display:none}
 .pick{width:152px;padding:6px;border-radius:10px;background:#ffffff10;text-align:left;transition:transform .15s var(--ease),background .15s}
