@@ -139,7 +139,7 @@ public sealed class SelfTest(MainForm form, string output)
     {
         Check("tela carregou", await WaitFor("window.appReady"));
         // quem estiver usando o PC não atrapalha o teste
-        await Js("for (const t of ['keydown','mousemove','mousedown','click','wheel']) addEventListener(t, e => { if (e.isTrusted) { e.stopImmediatePropagation(); e.preventDefault(); } }, true); document.body.style.pointerEvents = 'none'");
+        await Js("for (const t of ['keydown','mousemove','mousedown','click','wheel']) addEventListener(t, e => { if (e.isTrusted) { e.stopImmediatePropagation(); e.preventDefault(); } }, { capture: true, passive: false }); document.body.style.pointerEvents = 'none'");
         Check("abertura animada some", await WaitFor("document.querySelector('#splash').classList.contains('gone')"));
         // espera as capas que vêm da internet
         await Task.Delay(6000);

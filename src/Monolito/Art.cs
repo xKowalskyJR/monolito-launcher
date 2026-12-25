@@ -114,9 +114,9 @@ public static class Art
         // as duas lojas ao mesmo tempo; se uma falhar, a outra aparece
         var psn = SearchShorteningAsync(PsnSearchAsync, term);
         var steam = SearchShorteningAsync(SteamSearchAsync, term);
-        try { items.AddRange((await psn).Take(5)); }
+        try { items.AddRange((await psn).Take(40)); }
         catch (Exception e) when (NetworkError(e)) { warning ??= "Sem resposta da PlayStation Store"; }
-        try { items.AddRange((await steam).Take(5)); }
+        try { items.AddRange((await steam).Take(10)); }
         catch (Exception e) when (NetworkError(e)) { warning ??= "Sem resposta da Steam. Confira a internet"; }
         return (items, warning);
     }
@@ -176,7 +176,13 @@ public static class Art
     {
         var term = CleanTerm(title).Replace("/", " ");
         if (term.Length == 0) return [];
-        return ParsePsnSearch(await Http.GetStringAsync(Psn + "tumbler/BR/pt/999/" + Uri.EscapeDataString(term) + "?suggested_size=30&mode=game"), term);
+        // a loja entrega uns 20 por vez: pede três páginas juntas
+        var url = Psn + "tumbler/BR/pt/999/" + Uri.EscapeDataString(term) + "?suggested_size=30&mode=game&start=";
+        var pages = await Task.WhenAll(new[] { 0, 20, 40 }.Select(start => Http.GetStringAsync(url + start)));
+        return pages.SelectMany(page => ParsePsnSearch(page, term))
+            .OrderByDescending(c => Relevance(c.Name, term))
+            .DistinctBy(c => Normalize(c.Name))
+            .ToList();
     }
 
     // tipo 10 é a arte quadrada do console; 12 e 13 são as artes de fundo

@@ -1,6 +1,7 @@
 # Versões
 
 ## v1.5.1
+- A busca de capas mostra até 50 resultados.
 - A busca na PlayStation Store mostra primeiro o jogo com o nome digitado (o GTA VI não aparecia).
 
 ## v1.5.0

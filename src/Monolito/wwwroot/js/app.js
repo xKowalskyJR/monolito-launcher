@@ -385,6 +385,7 @@ function openEditor(original) {
       Bridge.call('fetchArt', { id: r.id }).then(a => a.found && refresh(a.games)).catch(() => {});
     }
   });
+  panel.append(covers.picks); // os resultados ficam depois do Salvar, para ele não sumir lá embaixo
   setFocus(ov, original ? title : focusables(ov)[2] || title, true);
 }
 
@@ -433,7 +434,6 @@ function coverPicker(ov, panel, g) {
     if (g.title.trim().length < 2) return toast('Digite o nome do jogo primeiro');
     search();
   });
-  panel.append(picks);
   const apply = async (found, turn) => {
     note.textContent = `Baixando as capas de `+found.name+`…`;
     const art = await Bridge.call('previewArt', { source: found.source, choice: found.id });
@@ -452,7 +452,7 @@ function coverPicker(ov, panel, g) {
       const r = await Bridge.call('searchArt', { term });
       if (turn !== asked) return;
       picks.textContent = '';
-      r.items.slice(0, 10).forEach(found => {
+      r.items.forEach(found => {
         const b = el('button', 'pick');
         if (found.thumb) { const img = el('img'); img.src = found.thumb; b.append(img); }
         b.append(el('small', '', found.name), el('em', '', sourceLabel(found)));
@@ -466,6 +466,7 @@ function coverPicker(ov, panel, g) {
   };
   paint();
   return {
+    picks,
     search,
     later() { clearTimeout(timer); if (g.title.trim() !== searched) timer = setTimeout(() => ov.root.isConnected && search(), 900); }
   };
