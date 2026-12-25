@@ -186,7 +186,7 @@ public sealed class SelfTest(MainForm form, string output)
         await Press("down");
         await Task.Delay(600);
         await Shot("04d-capas-gta6");
-        await Press("up", "ok");
+        await Js("document.querySelector('.art .card').click()");
         Check("capas: o resultado abre a página com ícone, fundo e botão Usar", await WaitFor("document.querySelector('.store.ready .icon img')?.naturalWidth > 0 && document.querySelector('.store .bg img')?.naturalWidth > 0 && document.querySelector('.store .cta').textContent === 'Usar'", 30));
         await Task.Delay(600);
         await Shot("04e-capas-loja");
@@ -302,6 +302,8 @@ public sealed class SelfTest(MainForm form, string output)
         Check("capas: limpa o nome antes de buscar", Art.CleanTerm("GTA V™ (x64)") == "Grand Theft Auto V" && Art.Normalize("Ragnarök™") == "ragnarok");
         var steam = Art.ParseSteamSearch("""{"total":1,"items":[{"id":5,"name":"Dirt Town","tiny_image":"u"}]}""");
         Check("capas: lê a busca da Steam e só aceita nome parecido", Art.Best(steam, "dirt town")?.Id == "5" && Art.Best(steam, "Outro Jogo") == null);
+        var mixed = Art.Ranked([new("psn", "1", "Dirt Bike Retro", null), new("psn", "2", "DIRT 5", null), new("steam", "3", "Dirt Town", null)], "Dirt Town");
+        Check("capas: o nome igual ao buscado vem antes dos parecidos", mixed[0].Id == "3" && mixed[1].Id == "1");
         var sgdb = Art.ParseGridDbGames("""{"success":true,"data":[{"id":7,"name":"X"}]}""");
         Check("capas: lê as respostas do SteamGridDB", sgdb is [{ Id: "7", Source: "griddb" }] && Art.FirstImage("""{"success":true,"data":[{"url":"a","thumb":"b"}]}""", "thumb") == "b" && Art.FirstImage("""{"success":true,"data":[]}""", "url") == null);
         Check("atualização: escolhe a maior versão", Updater.Latest(["abc\trefs/tags/v1.2.0", "def\trefs/tags/v1.10.0", "x\trefs/tags/teste"]) == new Version(1, 10, 0));

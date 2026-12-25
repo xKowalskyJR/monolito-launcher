@@ -1,5 +1,8 @@
 # Versões
 
+## v1.6.1
+- Na busca de capas, o nome igual ao pesquisado aparece primeiro, venha da Steam ou da PlayStation.
+
 ## v1.6.0
 - Abertura nova: uma galáxia de pontos se junta no nome.
 - Na troca de capas, o resultado abre uma página com ícone, fundo e logo antes de usar.

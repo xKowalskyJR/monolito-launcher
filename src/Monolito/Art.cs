@@ -118,7 +118,7 @@ public static class Art
         catch (Exception e) when (NetworkError(e)) { warning ??= "Sem resposta da PlayStation Store"; }
         try { items.AddRange((await steam).Take(10)); }
         catch (Exception e) when (NetworkError(e)) { warning ??= "Sem resposta da Steam. Confira a internet"; }
-        return (items, warning);
+        return (Ranked(items, term), warning);
     }
 
     /// <summary>Troca as imagens pelas do resultado que você escolheu.</summary>
@@ -238,10 +238,21 @@ public static class Art
     private static int Relevance(string name, string term)
     {
         var wanted = Normalize(CleanTerm(term));
-        var found = Normalize(CleanTerm(name));
-        return wanted.Length == 0 ? 0 : found == wanted ? 2 : StartsWithWords(name, wanted) ? 1 : 0;
+        if (wanted.Length == 0) return 0;
+        if (Normalize(CleanTerm(name)) == wanted) return 1000;
+        if (StartsWithWords(name, wanted)) return 900;
+        // senão, vale quantas das palavras buscadas o nome tem
+        var asked = Words(term);
+        var found = Words(name).ToHashSet();
+        return asked.Length == 0 ? 0 : 800 * asked.Count(found.Contains) / asked.Length;
     }
 
+    private static string[] Words(string text) =>
+        Regex.Split(CleanTerm(text), @"[^\p{L}\p{Nd}]+").Select(Normalize).Where(w => w.Length > 0).ToArray();
+
+    /// <summary>Os nomes mais parecidos com o buscado primeiro, venham de que loja vierem.</summary>
+    public static List<ArtChoice> Ranked(IEnumerable<ArtChoice> items, string term) =>
+        items.OrderByDescending(i => Relevance(i.Name, term)).ToList(); // empate mantém a ordem da loja
     // o nome começa pelas palavras buscadas? "vi" não pode casar com o começo de "Vice City"
     private static bool StartsWithWords(string name, string wanted)
     {
