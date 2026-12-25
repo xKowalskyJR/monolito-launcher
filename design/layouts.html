@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><title>Testes de layout</title>
+<style>
+body{margin:0;background:#05070d;color:#fff;font:14px "Segoe UI",sans-serif;padding:24px}
+h2{font-weight:300;margin:28px 0 10px}p{color:#9aa4b8;margin:0 0 10px}
+.s{position:relative;width:800px;height:450px;overflow:hidden;border-radius:10px;background:linear-gradient(160deg,#2b5876,#1b2a49 55%,#090b12)}
+.s i{position:absolute;display:block;border-radius:8px;background:#ffffff2e}
+.s i.f{outline:2px solid #fff;background:#ffffff66}.s i.p{border-radius:30px;background:#ffffff33}
+.s span{position:absolute;white-space:nowrap}
+</style>
+<h2>A · Início igual à referência (escolhido)</h2><p>Fileira no topo, capa focada maior, fundo em tela cheia, logo e botão Jogar.</p>
+<div class="s">
+<span style="left:40px;top:18px;font-size:15px"><b>Jogos</b>&nbsp;&nbsp;&nbsp;&nbsp;<span style="position:static;opacity:.6">Mídia</span></span><span style="right:36px;top:18px">19:18</span>
+<i style="left:21px;top:52px;width:44px;height:44px;background:#1b56d6"></i><i class="f" style="left:71px;top:50px;width:74px;height:74px"></i>
+<i style="left:149px;top:52px;width:44px;height:44px"></i><i style="left:197px;top:52px;width:44px;height:44px"></i><i style="left:244px;top:52px;width:44px;height:44px"></i><i style="left:292px;top:52px;width:44px;height:44px"></i><i style="left:339px;top:52px;width:44px;height:44px"></i>
+<span style="left:152px;top:106px">Nome do jogo</span><i style="left:74px;top:230px;width:160px;height:52px"></i><i class="p" style="left:74px;top:342px;width:134px;height:30px"></i><i class="p" style="left:217px;top:342px;width:30px;height:30px"></i><i style="left:700px;top:345px;width:58px;height:22px"></i>
+</div>
+<h2>B · Grade (usado na tela Biblioteca)</h2><p>Bom para muitos jogos, mas não parece a tela inicial do PS5.</p>
+<div class="s">
+<span style="left:60px;top:30px;font-size:22px;font-weight:300">Biblioteca de jogos</span>
+<i class="f" style="left:60px;top:90px;width:120px;height:120px"></i><i style="left:194px;top:90px;width:120px;height:120px"></i><i style="left:328px;top:90px;width:120px;height:120px"></i><i style="left:462px;top:90px;width:120px;height:120px"></i><i style="left:596px;top:90px;width:120px;height:120px"></i>
+<i style="left:60px;top:224px;width:120px;height:120px"></i><i style="left:194px;top:224px;width:120px;height:120px"></i><i style="left:328px;top:224px;width:120px;height:120px"></i>
+</div>
+<h2>C · Carrossel central</h2><p>Descartado: afasta do visual que você mandou.</p>
+<div class="s">
+<i style="left:90px;top:130px;width:130px;height:190px;opacity:.5"></i><i style="left:236px;top:110px;width:150px;height:230px;opacity:.7"></i><i class="f" style="left:300px;top:90px;width:200px;height:270px;background:#54708f"></i><i style="left:580px;top:130px;width:130px;height:190px;opacity:.5"></i>
+<span style="left:350px;top:385px;font-size:18px">Nome do jogo</span>
+</div>
+</html>

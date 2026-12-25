@@ -1,0 +1,300 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+using Microsoft.Win32;
+
+namespace Aurora;
+
+/// <summary>Janela sem borda do tamanho da tela. Não fica por cima de nada: Alt+Tab funciona normal.</summary>
+public sealed class MainForm : Form
+{
+    private const string AppHost = "app.aurora";
+    private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    private readonly Store _store;
+    private readonly GameRunner _runner = new();
+    private readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(5, 7, 13) };
+    private readonly string? _selfTest;
+    private readonly bool _windowed;
+
+    public int ExitCode;
+    public Store Store => _store;
+    public CoreWebView2 Core => _web.CoreWebView2;
+
+    public MainForm(string dataDir, string? selfTest, bool windowed)
+    {
+        _selfTest = selfTest;
+        _windowed = windowed;
+        _store = new Store(dataDir);
+        Text = "Aurora";
+        BackColor = Color.FromArgb(5, 7, 13);
+        Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        StartPosition = FormStartPosition.Manual;
+        if (windowed) Bounds = new Rectangle(80, 60, 1280, 720);
+        else
+        {
+            FormBorderStyle = FormBorderStyle.None;
+            Bounds = Screen.PrimaryScreen!.Bounds;
+        }
+        Controls.Add(_web);
+        Activated += (_, _) => { _web.Focus(); Send("active", new { on = true }); };
+        // Alt+Tab: avisa a tela para calar a musica e ignorar o controle
+        Deactivate += (_, _) => Send("active", new { on = false });
+        _runner.Started += g => BeginInvoke(() => OnGameStarted());
+        _runner.Exited += (g, minutes) => BeginInvoke(() => OnGameExited(g, minutes));
+    }
+
+    // permite minimizar clicando no ícone da barra de tarefas mesmo sem borda
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var p = base.CreateParams;
+            p.Style |= 0x20000; // WS_MINIMIZEBOX
+            return p;
+        }
+    }
+
+    public void Restore()
+    {
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        if (!_windowed) Bounds = Screen.FromHandle(Handle).Bounds;
+        Show();
+        Activate();
+        SetForegroundWindow(Handle);
+        _web.Focus();
+    }
+
+    protected override async void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        RegisterHotKey(Handle, 1, 0x0001 | 0x0002 /* Alt+Ctrl */, (int)Keys.Home);
+        try
+        {
+            await InitializeWebAsync();
+        }
+        catch (Exception ex)
+        {
+            ExitCode = 1;
+            if (_selfTest == null)
+                MessageBox.Show("Não consegui abrir a tela do launcher.\n\n" + ex.Message, "Aurora");
+            else
+                File.WriteAllText(Path.Combine(_selfTest, "report.txt"), ex.ToString());
+            Close();
+        }
+    }
+
+    private async Task InitializeWebAsync()
+    {
+        var options = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required");
+        var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(_store.DataDir, "webview"), options);
+        await _web.EnsureCoreWebView2Async(environment);
+
+        var settings = Core.Settings;
+        settings.AreDefaultContextMenusEnabled = false;
+        settings.AreBrowserAcceleratorKeysEnabled = false;
+        settings.IsZoomControlEnabled = false;
+        settings.IsPinchZoomEnabled = false;
+        settings.IsSwipeNavigationEnabled = false;
+        settings.IsStatusBarEnabled = false;
+        settings.AreDevToolsEnabled = false;
+
+        Core.SetVirtualHostNameToFolderMapping(AppHost, Path.Combine(AppContext.BaseDirectory, "wwwroot"), CoreWebView2HostResourceAccessKind.Deny);
+        Core.SetVirtualHostNameToFolderMapping(Art.Host, _store.ArtDir, CoreWebView2HostResourceAccessKind.Allow);
+        // a tela só mostra os próprios arquivos
+        Core.NavigationStarting += (_, a) => a.Cancel = !a.Uri.StartsWith($"https://{AppHost}/", StringComparison.Ordinal);
+        Core.NewWindowRequested += (_, a) => a.Handled = true;
+        Core.WebMessageReceived += OnMessage;
+        Core.ProcessFailed += (_, _) => BeginInvoke(() => Core.Reload());
+
+        Scan(); // jogos instalados desde a ultima vez aparecem sozinhos
+        SelfTest? test = _selfTest == null ? null : new SelfTest(this, _selfTest);
+        if (test != null) await test.PrepareAsync();
+        Core.Navigate($"https://{AppHost}/index.html");
+        _web.Focus();
+        if (test != null) _ = test.RunAsync();
+    }
+
+    public int Scan()
+    {
+        var found = Steam.Scan(_store);
+        var sources = new List<string>();
+        if (Steam.Root != null) sources.Add("steam");
+        if (Directory.Exists(Epic.ManifestDir)) sources.Add("epic");
+        found.AddRange(Epic.Scan(Epic.ManifestDir));
+        var added = _store.Merge(found, sources);
+        if (_store.Settings.OnlineArt) _ = FillMissingArtAsync();
+        return added;
+    }
+
+    private async Task FillMissingArtAsync()
+    {
+        await Task.Yield();
+        var changed = false;
+        foreach (var game in _store.Visible.Where(g => g.Type == "game" && (g.Cover == null || g.Hero == null)).ToList())
+            changed |= await Art.FetchAsync(_store, game, replace: false);
+        if (!changed || IsDisposed) return;
+        _store.SaveGames();
+        Send("games", new { games = _store.Visible });
+    }
+
+    private void Send(string name, object data) =>
+        _web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { @event = name, data }, Store.Json));
+
+    private async void OnMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        using var doc = JsonDocument.Parse(e.WebMessageAsJson);
+        var id = doc.RootElement.GetProperty("id").GetInt32();
+        var type = doc.RootElement.GetProperty("type").GetString()!;
+        var data = doc.RootElement.GetProperty("data").Clone();
+        object reply;
+        try
+        {
+            reply = new { id, ok = true, result = await HandleAsync(type, data) };
+        }
+        catch (Exception ex)
+        {
+            reply = new { id, ok = false, error = ex.Message };
+        }
+        if (!IsDisposed) Core.PostWebMessageAsJson(JsonSerializer.Serialize(reply, Store.Json));
+    }
+
+    private async Task<object> HandleAsync(string type, JsonElement data)
+    {
+        string Field(string name) => data.GetProperty(name).GetString() ?? "";
+        Game Target() => _store.Find(Field("id")) ?? throw new InvalidOperationException("Jogo não encontrado.");
+        object Games() => new { games = _store.Visible };
+
+        switch (type)
+        {
+            case "init":
+                _store.Settings.Autostart = _selfTest == null ? AutostartEnabled() : false;
+                return new { games = _store.Visible, settings = _store.Settings, version = Application.ProductVersion.Split('+')[0] };
+            case "saveGame":
+                var saved = _store.Upsert(data.Deserialize<Game>(Store.Json)!);
+                return new { games = _store.Visible, id = saved.Id };
+            case "deleteGame":
+                var doomed = Target();
+                if (doomed.Source != "manual") doomed.Hidden = true;
+                else _store.Games.Remove(doomed);
+                _store.SaveGames();
+                return Games();
+            case "rescan":
+                var added = Scan();
+                return new { games = _store.Visible, added };
+            case "saveSettings":
+                var settings = data.Deserialize<Settings>(Store.Json)!;
+                if (settings.Autostart != _store.Settings.Autostart && _selfTest == null) SetAutostart(settings.Autostart);
+                _store.Settings = settings;
+                _store.SaveSettings();
+                return new { };
+            case "pickFile":
+                var kind = Field("kind");
+                await Task.Yield(); // janela modal dentro de um evento do WebView2 pode travar
+                return PickFile(kind);
+            case "fetchArt":
+                var game = Target();
+                if (!_store.Settings.OnlineArt) throw new InvalidOperationException("A busca na internet está desligada nas configurações.");
+                var found = await Art.FetchAsync(_store, game, replace: true);
+                _store.SaveGames();
+                return new { games = _store.Visible, found };
+            case "launch":
+                var launched = Target();
+                _runner.Launch(launched);
+                launched.LastPlayed = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                _store.SaveGames();
+                return Games();
+            case "openFolder":
+                var target = Target();
+                var folder = target.InstallDir ?? Path.GetDirectoryName(target.Path);
+                if (!Directory.Exists(folder)) throw new InvalidOperationException("Pasta não encontrada.");
+                GameRunner.Open(folder);
+                return new { };
+            case "openStore":
+                GameRunner.Open(Steam.Root != null ? "steam://store" : "https://store.steampowered.com");
+                return new { };
+            case "minimize":
+                WindowState = FormWindowState.Minimized;
+                return new { };
+            case "power":
+                Power(Field("action"));
+                return new { };
+            case "exit":
+                BeginInvoke(Close);
+                return new { };
+            default:
+                throw new InvalidOperationException("Comando desconhecido: " + type);
+        }
+    }
+
+    private object PickFile(string kind)
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Filter = kind == "image"
+                ? "Imagens|*.jpg;*.jpeg;*.png;*.webp;*.gif;*.bmp"
+                : "Programas e atalhos|*.exe;*.lnk;*.url;*.bat;*.cmd|Todos os arquivos|*.*",
+            DereferenceLinks = false,
+            CheckFileExists = true,
+        };
+        var ok = dialog.ShowDialog(this) == DialogResult.OK;
+        _web.Focus();
+        if (!ok) return new { };
+        if (kind == "image") return new { url = Art.Import(_store, dialog.FileName) };
+        return new { path = dialog.FileName, name = Path.GetFileNameWithoutExtension(dialog.FileName) };
+    }
+
+    private void OnGameStarted()
+    {
+        if (_store.Settings.MinimizeOnPlay) WindowState = FormWindowState.Minimized;
+    }
+
+    private void OnGameExited(Game game, int minutes)
+    {
+        game.PlayMinutes += minutes;
+        game.LastPlayed = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        _store.SaveGames();
+        Send("gameExited", new { games = _store.Visible });
+        if (_store.Settings.ReturnOnExit) Restore();
+    }
+
+    private static bool AutostartEnabled()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+        return key?.GetValue("AuroraLauncher") != null;
+    }
+
+    private static void SetAutostart(bool on)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(RunKey);
+        if (on) key.SetValue("AuroraLauncher", $"\"{Application.ExecutablePath}\"");
+        else key.DeleteValue("AuroraLauncher", false);
+    }
+
+    private static void Power(string action)
+    {
+        switch (action)
+        {
+            case "sleep": Application.SetSuspendState(PowerState.Suspend, false, false); break;
+            case "restart": System.Diagnostics.Process.Start("shutdown.exe", "/r /t 0"); break;
+            case "shutdown": System.Diagnostics.Process.Start("shutdown.exe", "/s /t 0"); break;
+        }
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x0312 /* WM_HOTKEY */) Restore();
+        base.WndProc(ref m);
+    }
+
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        UnregisterHotKey(Handle, 1);
+        base.OnFormClosed(e);
+    }
+
+    [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr window, int id, int modifiers, int key);
+    [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr window, int id);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+}

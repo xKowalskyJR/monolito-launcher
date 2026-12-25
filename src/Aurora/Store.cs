@@ -1,0 +1,147 @@
+using System.Text.Json;
+
+namespace Aurora;
+
+public sealed class Game
+{
+    public string Id { get; set; } = "";
+    public string Title { get; set; } = "";
+    public string Type { get; set; } = "game";     // game | media
+    public string Source { get; set; } = "manual"; // manual | steam | epic | builtin
+    public string? AppId { get; set; }
+    public string? Path { get; set; }
+    public string? Args { get; set; }
+    public string? InstallDir { get; set; }
+    public string? Cover { get; set; }
+    public string? Hero { get; set; }
+    public string? Logo { get; set; }
+    public int PlayMinutes { get; set; }
+    public long LastPlayed { get; set; }
+    public bool Favorite { get; set; }
+    public bool Hidden { get; set; }
+    public bool Missing { get; set; } // importado que não está mais instalado
+}
+
+public sealed class Settings
+{
+    public string Name { get; set; } = Environment.UserName;
+    public bool Sounds { get; set; } = true;
+    public bool Music { get; set; } = true;
+    public int Volume { get; set; } = 60;
+    public bool BootAnimation { get; set; } = true;
+    public bool MinimizeOnPlay { get; set; } = true;
+    public bool ReturnOnExit { get; set; } = true;
+    public bool Autostart { get; set; }
+    public bool OnlineArt { get; set; } = true;
+}
+
+public sealed class Store
+{
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+
+    private readonly string _libraryFile, _settingsFile;
+    public string DataDir { get; }
+    public string ArtDir { get; }
+    public List<Game> Games { get; private set; }
+    public Settings Settings { get; set; }
+
+    public Store(string dataDir)
+    {
+        DataDir = dataDir;
+        ArtDir = System.IO.Path.Combine(dataDir, "art");
+        Directory.CreateDirectory(ArtDir);
+        _libraryFile = System.IO.Path.Combine(dataDir, "library.json");
+        _settingsFile = System.IO.Path.Combine(dataDir, "settings.json");
+        Games = Load<List<Game>>(_libraryFile) ?? DefaultApps();
+        Settings = Load<Settings>(_settingsFile) ?? new Settings();
+    }
+
+    private static List<Game> DefaultApps() => new (string Id, string Title, string Url)[]
+    {
+        ("youtube", "YouTube", "https://www.youtube.com/tv"),
+        ("netflix", "Netflix", "https://www.netflix.com"),
+        ("twitch", "Twitch", "https://www.twitch.tv"),
+        ("spotify", "Spotify", "https://open.spotify.com"),
+    }.Select(a => new Game { Id = a.Id, Title = a.Title, Type = "media", Source = "manual", Path = a.Url }).ToList();
+
+    private static T? Load<T>(string file) where T : class
+    {
+        if (!File.Exists(file)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<T>(File.ReadAllText(file), Json);
+        }
+        catch (JsonException)
+        {
+            // arquivo corrompido: guarda uma cópia em vez de perder os dados
+            File.Copy(file, $"{file}.corrompido-{DateTime.Now:yyyyMMdd-HHmmss}", true);
+            return null;
+        }
+    }
+
+    private static void Write(string file, object value)
+    {
+        var temp = file + ".tmp";
+        File.WriteAllText(temp, JsonSerializer.Serialize(value, Json));
+        File.Move(temp, file, true);
+    }
+
+    public void SaveGames() => Write(_libraryFile, Games);
+    public void SaveSettings() => Write(_settingsFile, Settings);
+
+    public IEnumerable<Game> Visible => Games.Where(g => !g.Missing);
+    public Game? Find(string id) => Games.FirstOrDefault(g => g.Id == id);
+
+    /// <summary>Cria ou atualiza com os campos que a tela pode editar.</summary>
+    public Game Upsert(Game incoming)
+    {
+        var game = Find(incoming.Id);
+        if (game == null)
+        {
+            game = new Game { Id = Guid.NewGuid().ToString("n"), Source = "manual" };
+            Games.Add(game);
+        }
+        game.Title = incoming.Title.Trim();
+        game.Type = incoming.Type == "media" ? "media" : "game";
+        if (game.Source == "manual")
+        {
+            game.Path = incoming.Path?.Trim().Trim('"');
+            game.Args = incoming.Args?.Trim();
+        }
+        game.Cover = incoming.Cover;
+        game.Hero = incoming.Hero;
+        game.Logo = incoming.Logo;
+        game.Favorite = incoming.Favorite;
+        game.Hidden = incoming.Hidden;
+        SaveGames();
+        return game;
+    }
+
+    /// <summary>Junta o que foi achado nas lojas sem apagar o que você personalizou.</summary>
+    public int Merge(IReadOnlyCollection<Game> found, IReadOnlyCollection<string> scannedSources)
+    {
+        var added = 0;
+        foreach (var f in found)
+        {
+            var game = Find(f.Id);
+            if (game == null)
+            {
+                Games.Add(f);
+                added++;
+                continue;
+            }
+            game.Missing = false;
+            game.InstallDir = f.InstallDir;
+            game.PlayMinutes = Math.Max(game.PlayMinutes, f.PlayMinutes);
+            game.LastPlayed = Math.Max(game.LastPlayed, f.LastPlayed);
+            game.Cover ??= f.Cover;
+            game.Hero ??= f.Hero;
+            game.Logo ??= f.Logo;
+        }
+        var ids = found.Select(f => f.Id).ToHashSet();
+        foreach (var game in Games.Where(g => scannedSources.Contains(g.Source) && !ids.Contains(g.Id)))
+            game.Missing = true;
+        SaveGames();
+        return added;
+    }
+}

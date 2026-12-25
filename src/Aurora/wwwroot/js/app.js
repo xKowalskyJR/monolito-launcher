@@ -1,0 +1,657 @@
+const $ = s => document.querySelector(s);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+const ICON = {
+  search: '<circle cx="10" cy="10" r="6.5"/><path d="M15 15l6 6"/>',
+  settings: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/><circle cx="12" cy="12" r="6.8"/>',
+  store: '<path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 016 0v2"/>',
+  library: '<path d="M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z" fill="currentColor"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
+  power: '<path d="M12 3v9M7 6a8 8 0 1010 0"/>',
+  moon: '<path d="M19 15A8 8 0 019 5a8 8 0 1010 10z"/>',
+  restart: '<path d="M19 12a7 7 0 11-2.5-5.4M19 4v4h-4"/>',
+  desktop: '<path d="M3 5h18v11H3zM9 20h6M12 16v4"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  play: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z" fill="currentColor"/>',
+  note: '<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>'
+};
+const icon = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[n]}</svg>`;
+
+const state = { games: [], settings: {}, version: '', tab: 'game', index: 1, zone: 'row', topIndex: 0, actIndex: 0, device: 'key' };
+const overlays = [];
+
+/* ---------- Utilidades ---------- */
+const hue = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+const gradient = g => `linear-gradient(145deg,hsl(${hue(g.title)} 55% 42%),hsl(${(hue(g.title) + 60) % 360} 60% 14%))`;
+const scene = g => {
+  const h = hue(g.title);
+  return `radial-gradient(ellipse at 72% 32%,hsl(${h} 70% 55% / .85),transparent 45%),radial-gradient(ellipse at 40% 85%,hsl(${(h + 80) % 360} 60% 30% / .8),transparent 55%),linear-gradient(160deg,hsl(${(h + 200) % 360} 45% 22%),#070a12)`;
+};
+const playtime = m => !m ? '' : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
+const sourceName = g => ({ steam: 'Steam', epic: 'Epic Games', manual: 'Adicionado por você', builtin: 'Atalho' })[g.source] || '';
+const current = () => homeItems()[state.index];
+
+function picture(game, box) {
+  box.style.background = gradient(game);
+  const label = el('div', 'label', game.title);
+  if (game.type === 'media' && !game.cover) label.innerHTML = icon(/spotify|music/i.test(game.title) ? 'note' : 'play') + label.innerHTML;
+  if (!game.cover) return box.append(label);
+  const img = el('img');
+  img.decoding = 'async';
+  img.onerror = () => { img.remove(); box.append(label); };
+  img.src = game.cover;
+  box.append(img);
+}
+
+function toast(text) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.classList.add('on');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove('on'), 2600);
+}
+
+/* ---------- Início ---------- */
+function tabGames() {
+  return state.games
+    .filter(g => !g.hidden && g.type === state.tab)
+    .sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0) || a.title.localeCompare(b.title));
+}
+function homeItems() {
+  const first = state.tab === 'game'
+    ? [{ special: 'store', title: 'Loja da Steam' }]
+    : [];
+  return [...first, ...tabGames().slice(0, 14), { special: 'library', title: state.tab === 'game' ? 'Biblioteca de jogos' : 'Todos os apps' }];
+}
+const firstIndex = () => state.tab === 'game' && tabGames().length ? 1 : 0;
+
+function buildRow() {
+  const row = $('#row');
+  row.textContent = '';
+  homeItems().forEach((item, i) => {
+    const tile = el('div', 'tile' + (item.special ? ' special ' + (item.special === 'store' ? 'store' : 'lib') : ''));
+    if (item.special) tile.innerHTML = icon(item.special);
+    else picture(item, tile);
+    tile.title = item.title;
+    tile.onclick = () => {
+      if (state.index === i) return activate(item);
+      state.index = i; state.zone = 'row'; Sound.play('move'); render();
+    };
+    row.append(tile);
+  });
+  state.index = Math.min(state.index, row.children.length - 1);
+}
+
+// Posições da referência: focada em x=142 (148px), demais com 88px a cada 95px.
+function layoutRow() {
+  [...$('#row').children].forEach((tile, i) => {
+    const d = i - state.index;
+    const small = 88 / 148;
+    const x = d === 0 ? 142 : d < 0 ? 43 + (d + 1) * 95 : 299 + (d - 1) * 95;
+    tile.style.transform = d === 0 ? `translate(${x}px,0)` : `translate(${x}px,5px) scale(${small})`;
+    tile.style.opacity = d < -2 ? 0 : 1;
+    tile.classList.toggle('cur', d === 0);
+    tile.classList.toggle('dim', d === 0 && state.zone !== 'row');
+  });
+}
+
+let bgKey = '', bgTop = 0;
+function setBackground(item) {
+  const key = item.hero || item.title;
+  if (key === bgKey) return;
+  bgKey = key;
+  const apply = image => {
+    if (key !== bgKey) return;
+    const layers = document.querySelectorAll('#bg .layer');
+    bgTop ^= 1;
+    layers[bgTop].style.backgroundImage = image;
+    layers[bgTop].classList.add('on');
+    layers[bgTop ^ 1].classList.remove('on');
+  };
+  const fallback = () => apply(scene(item));
+  if (!item.hero) return fallback();
+  const img = new Image();
+  img.onload = () => apply(`url("${item.hero}")`);
+  img.onerror = fallback;
+  img.src = item.hero;
+}
+
+let shownKey = '';
+function renderHero() {
+  const item = current();
+  const key = JSON.stringify([item.id || item.special, item.title, item.logo, item.playMinutes]);
+  setBackground(item);
+  if (key === shownKey) return;
+  shownKey = key;
+
+  $('#rowtitle span').textContent = item.title;
+  $('#rowtitle em').textContent = item.special || item.type !== 'game' ? '' : 'PC';
+
+  const img = $('#herologo img'), h1 = $('#herologo h1');
+  h1.textContent = item.title;
+  img.style.display = 'none';
+  h1.style.display = '';
+  if (item.logo) {
+    img.onload = () => { img.style.display = ''; h1.style.display = 'none'; };
+    img.src = item.logo;
+  } else img.removeAttribute('src');
+
+  $('#herosub').textContent = item.special === 'store' ? 'Abrir a loja no programa da Steam'
+    : item.special ? `${tabGames().length} ${state.tab === 'game' ? 'jogos' : 'apps'} · cadastre novos aqui`
+    : item.logo ? '' : sourceName(item);
+  $('#play').textContent = item.special ? 'Abrir' : item.type === 'media' ? 'Abrir' : 'Jogar';
+  $('#more').style.display = item.special ? 'none' : '';
+  if (item.special) state.actIndex = 0;
+  $('#time').innerHTML = !item.special && item.playMinutes ? icon('clock') : '';
+  if ($('#time').innerHTML) $('#time').append(el('span', '', playtime(item.playMinutes)));
+
+  for (const node of [$('#rowtitle'), $('#hero')]) { node.classList.remove('in'); void node.offsetWidth; node.classList.add('in'); }
+}
+
+const topButtons = () => [...document.querySelectorAll('.tab, .ticon')];
+
+function render() {
+  layoutRow();
+  renderHero();
+  topButtons().forEach((b, i) => b.classList.toggle('focus', state.zone === 'top' && i === state.topIndex));
+  $('#play').classList.toggle('focus', state.zone === 'actions' && state.actIndex === 0);
+  $('#more').classList.toggle('focus', state.zone === 'actions' && state.actIndex === 1);
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === state.tab));
+  renderHints();
+}
+
+function setTab(tab) {
+  if (tab === state.tab) return;
+  state.tab = tab;
+  state.index = firstIndex();
+  Sound.play('tab');
+  buildRow();
+  render();
+}
+
+// Recarrega a lista mantendo o item selecionado.
+function refresh(games) {
+  const item = current();
+  if (games) state.games = games;
+  buildRow();
+  const i = homeItems().findIndex(x => item && (x.id ? x.id === item.id : x.special === item.special));
+  state.index = i >= 0 ? i : Math.min(state.index, homeItems().length - 1);
+  shownKey = bgKey = '';
+  render();
+  overlays.forEach(o => o.refresh?.());
+}
+
+/* ---------- Ações ---------- */
+function activate(item) {
+  if (item.special === 'store') { Sound.play('select'); return Bridge.call('openStore'); }
+  if (item.special === 'library') { Sound.play('open'); return openLibrary(); }
+  launch(item);
+}
+
+async function launch(game) {
+  if (launch.busy) return;
+  launch.busy = true;
+  Sound.play('launch');
+  const ov = openOverlay({ cls: 'launching', hints: [['back', 'Voltar ao launcher']] });
+  const pic = el('div', 'pic');
+  picture(game, pic);
+  ov.root.append(pic, el('p', '', `Abrindo ${game.title}…`));
+  try {
+    const r = await Bridge.call('launch', { id: game.id });
+    if (r.games) refresh(r.games);
+    setTimeout(() => closeOverlay(ov), 6000);
+  } catch (e) {
+    closeOverlay(ov);
+    toast(e.message);
+  } finally {
+    setTimeout(() => { launch.busy = false; }, 1500);
+  }
+}
+
+/* ---------- Telas sobrepostas ---------- */
+function openOverlay({ cls = 'dark', hints, onBack } = {}) {
+  const root = el('div', 'ov ' + cls);
+  const ov = { root, hints, onBack, focused: null };
+  overlays.at(-1)?.root.classList.toggle('under', cls.includes('dark'));
+  overlays.push(ov);
+  $('#overlays').append(root);
+  document.body.classList.toggle('covered', overlays.some(o => /dark|launching/.test(o.root.className)));
+  renderHints();
+  return ov;
+}
+
+function closeOverlay(ov = overlays.at(-1)) {
+  const i = overlays.indexOf(ov);
+  if (i < 0) return;
+  overlays.splice(i, 1);
+  ov.root.remove();
+  overlays.at(-1)?.root.classList.remove('under');
+  document.body.classList.toggle('covered', overlays.some(o => /dark|launching/.test(o.root.className)));
+  renderHints();
+}
+const closeAll = () => { while (overlays.length) closeOverlay(); };
+
+const focusables = ov => [...ov.root.querySelectorAll('[data-f]')];
+
+function setFocus(ov, node, silent) {
+  if (!node) return;
+  ov.focused?.classList.remove('focus');
+  if (document.activeElement !== node) document.activeElement?.blur();
+  ov.focused = node;
+  node.classList.add('focus');
+  node.scrollIntoView({ block: 'nearest' });
+  if (!silent) Sound.play('move');
+}
+
+function focusable(ov, node, action) {
+  node.dataset.f = '';
+  node.onclick = () => { setFocus(ov, node, true); action?.(); };
+  node.onmousemove = () => { if (ov.focused !== node) setFocus(ov, node, true); };
+  return node;
+}
+
+// Navegação espacial: escolhe o elemento mais próximo na direção pedida.
+function moveFocus(ov, dir) {
+  const list = focusables(ov);
+  if (!list.includes(ov.focused)) return setFocus(ov, list[0]);
+  const a = ov.focused.getBoundingClientRect();
+  const horizontal = dir === 'left' || dir === 'right';
+  const sign = dir === 'left' || dir === 'up' ? -1 : 1;
+  let best, score = Infinity;
+  for (const node of list) {
+    if (node === ov.focused) continue;
+    const b = node.getBoundingClientRect();
+    const dx = b.x + b.width / 2 - (a.x + a.width / 2), dy = b.y + b.height / 2 - (a.y + a.height / 2);
+    const main = (horizontal ? dx : dy) * sign;
+    if (main < 4) continue;
+    if (horizontal && Math.abs(dy) > a.height * .7) continue;
+    const cross = Math.abs(horizontal ? dy : dx);
+    const s = main + cross * (horizontal ? 2 : .35);
+    // para cima/baixo, a linha mais próxima ganha
+    const total = horizontal ? s : Math.round(main / 20) * 10000 + cross;
+    if (total < score) { score = total; best = node; }
+  }
+  if (best) setFocus(ov, best);
+}
+
+function item(ov, parent, label, value, action, cls = '') {
+  const b = el('button', 'item ' + cls);
+  const right = el('span', '', value || '');
+  b.append(el('span', '', label), right);
+  b.value_ = right;
+  parent.append(focusable(ov, b, () => { Sound.play('select'); action(); }));
+  return b;
+}
+
+function confirmBox(text, yes, action) {
+  const ov = openOverlay({ cls: 'shadow' });
+  const box = el('div', 'dialog');
+  box.append(el('p', '', text));
+  ov.root.append(box);
+  const no = item(ov, box, 'Cancelar', '', () => closeOverlay(ov));
+  item(ov, box, yes, '', () => { closeOverlay(ov); action(); }, 'danger');
+  setFocus(ov, no, true);
+}
+
+/* ---------- Biblioteca ---------- */
+function card(ov, game, action) {
+  const c = el('button', 'card' + (game.hidden ? ' ghost' : ''));
+  const pic = el('div', 'pic');
+  if (game.add) pic.innerHTML = `<div class="label">${icon('plus')}</div>`;
+  else picture(game, pic);
+  c.append(pic, el('small', '', (game.favorite ? '★ ' : '') + game.title));
+  c.game = game;
+  return focusable(ov, c, () => { Sound.play('select'); action(); });
+}
+
+function openLibrary() {
+  const ov = openOverlay({ hints: [['ok', 'Abrir'], ['options', 'Opções'], ['back', 'Voltar']] });
+  const kind = state.tab;
+  ov.root.append(el('h2', '', kind === 'game' ? 'Biblioteca de jogos' : 'Apps de mídia'));
+  const grid = el('div', 'scroll grid');
+  ov.root.append(grid);
+  ov.refresh = () => {
+    const keep = ov.focused?.game?.id;
+    grid.textContent = '';
+    const add = card(ov, { add: true, title: kind === 'game' ? 'Cadastrar jogo' : 'Adicionar app' }, () => openEditor(null, kind));
+    add.querySelector('svg').style.width = '60px';
+    grid.append(add);
+    state.games
+      .filter(g => g.type === kind)
+      .sort((a, b) => !!a.hidden - !!b.hidden || !!b.favorite - !!a.favorite || a.title.localeCompare(b.title))
+      .forEach(g => grid.append(card(ov, g, () => g.hidden ? openOptions(g) : launch(g))));
+    const all = focusables(ov);
+    setFocus(ov, all.find(n => n.game.id && n.game.id === keep) || all[1] || all[0], true);
+  };
+  ov.refresh();
+}
+
+/* ---------- Opções do jogo ---------- */
+function openOptions(game) {
+  const ov = openOverlay({ cls: 'shadow', hints: [['ok', 'Escolher'], ['back', 'Voltar']] });
+  const side = el('div', 'side');
+  side.append(el('h3', '', game.title));
+  ov.root.append(side);
+  const done = () => closeOverlay(ov);
+  const save = async patch => { const r = await Bridge.call('saveGame', { ...game, ...patch }); done(); refresh(r.games); };
+
+  const first = item(ov, side, game.type === 'media' ? 'Abrir' : 'Jogar', '', () => { done(); launch(game); });
+  item(ov, side, game.favorite ? 'Tirar dos favoritos' : 'Favoritar', '', () => save({ favorite: !game.favorite }));
+  item(ov, side, 'Editar informações e capas', '', () => { done(); openEditor(game, game.type); });
+  item(ov, side, 'Buscar capas na internet', '', async () => {
+    done(); toast('Buscando capas…');
+    try { const r = await Bridge.call('fetchArt', { id: game.id }); refresh(r.games); toast(r.found ? 'Capas atualizadas' : 'Nada encontrado com esse nome'); }
+    catch (e) { toast(e.message); }
+  });
+  if (game.path) item(ov, side, 'Abrir pasta do jogo', '', () => { done(); Bridge.call('openFolder', { id: game.id }); });
+  item(ov, side, game.hidden ? 'Mostrar novamente' : 'Ocultar', '', () => save({ hidden: !game.hidden }));
+  if (game.source === 'manual') item(ov, side, 'Remover', '', () => confirmBox(`Remover "${game.title}" do launcher? O jogo continua instalado.`, 'Remover', async () => {
+    const r = await Bridge.call('deleteGame', { id: game.id }); done(); refresh(r.games); toast('Removido');
+  }), 'danger');
+  setFocus(ov, first, true);
+}
+
+/* ---------- Cadastro / edição ---------- */
+function textField(ov, parent, label, value, onChange) {
+  parent.append(el('div', 'lbl', label));
+  const input = el('input', 'field');
+  input.value = value || '';
+  input.spellcheck = false;
+  input.oninput = () => onChange(input.value);
+  focusable(ov, input, () => {
+    if (state.device !== 'key') openKeyboard(label, input.value, v => { input.value = v; onChange(v); });
+    else input.focus();
+  });
+  input.onmousemove = null;
+  parent.append(input);
+  return input;
+}
+
+function openEditor(original, type) {
+  const g = original ? { ...original } : { title: '', type, source: 'manual', path: '', args: '' };
+  const ov = openOverlay({ hints: [['ok', 'Escolher'], ['back', 'Cancelar']] });
+  ov.root.append(el('h2', '', original ? 'Editar' : type === 'game' ? 'Cadastrar jogo' : 'Adicionar app'));
+  const panel = el('div', 'scroll panel');
+  ov.root.append(panel);
+
+  const title = textField(ov, panel, 'Nome', g.title, v => g.title = v);
+  const imported = g.source === 'steam' || g.source === 'epic';
+  let pathInput;
+  if (!imported) {
+    pathInput = textField(ov, panel, type === 'media' ? 'Programa ou endereço (https://…)' : 'Programa do jogo (.exe ou atalho)', g.path, v => g.path = v);
+    item(ov, panel, 'Procurar no computador…', '', async () => {
+      const r = await Bridge.call('pickFile', { kind: 'exe' });
+      if (!r.path) return;
+      g.path = pathInput.value = r.path;
+      if (!g.title) g.title = title.value = r.name;
+    });
+    textField(ov, panel, 'Opções de inicialização (opcional)', g.args, v => g.args = v);
+  }
+  const kind = item(ov, panel, 'Aparece em', g.type === 'game' ? 'Jogos' : 'Mídia', () => {
+    g.type = g.type === 'game' ? 'media' : 'game';
+    kind.value_.textContent = g.type === 'game' ? 'Jogos' : 'Mídia';
+  });
+  for (const [key, label] of [['cover', 'Capa (quadrada)'], ['hero', 'Imagem de fundo'], ['logo', 'Logo']]) {
+    const row = item(ov, panel, label, g[key] ? 'Definida · trocar…' : 'Escolher imagem…', async () => {
+      const r = await Bridge.call('pickFile', { kind: 'image' });
+      if (!r.url) return;
+      g[key] = r.url;
+      row.value_.textContent = 'Definida · trocar…';
+    });
+  }
+  item(ov, panel, 'Salvar', '', async () => {
+    g.title = g.title.trim();
+    if (!g.title) return toast('Digite o nome');
+    if (!imported && !g.path.trim()) return toast('Escolha o programa do jogo');
+    const r = await Bridge.call('saveGame', g);
+    closeOverlay(ov);
+    refresh(r.games);
+    toast(original ? 'Salvo' : `${g.title} cadastrado`);
+    if (!original && state.settings.onlineArt && !g.cover) {
+      Bridge.call('fetchArt', { id: r.id }).then(a => a.found && refresh(a.games)).catch(() => {});
+    }
+  });
+  setFocus(ov, original ? title : focusables(ov)[2] || title, true);
+}
+
+/* ---------- Teclado virtual ---------- */
+function openKeyboard(label, initial, done, onType) {
+  let text = initial || '', upper = !text;
+  const ov = openOverlay({ cls: 'shadow', hints: [['ok', 'Digitar'], ['search', 'Apagar'], ['options', 'Concluir'], ['back', 'Fechar']] });
+  const box = el('div', 'osk');
+  const out = el('div', 'out');
+  box.append(el('div', 'lbl', label), out);
+  ov.root.append(box);
+  const letters = [];
+  const show = () => {
+    out.textContent = text + '▏';
+    letters.forEach(k => k.textContent = upper ? k.ch.toUpperCase() : k.ch);
+    onType?.(text);
+  };
+  const key = (row, label2, fn, cls = '') => {
+    const k = el('button', 'key ' + cls, label2);
+    row.append(focusable(ov, k, () => { Sound.play('move'); fn(); show(); }));
+    return k;
+  };
+  for (const line of ['1234567890', 'qwertyuiop', "asdfghjklç", "zxcvbnm-:'"]) {
+    const row = el('div', 'keys');
+    for (const ch of line) {
+      const k = key(row, ch, () => { text += upper ? ch.toUpperCase() : ch; upper = false; });
+      k.ch = ch;
+      letters.push(k);
+    }
+    box.append(row);
+  }
+  const row = el('div', 'keys');
+  key(row, 'Maiúsculas', () => upper = !upper, 'wide');
+  key(row, 'Espaço', () => { text += ' '; upper = true; }, 'wide');
+  ov.erase = () => { text = text.slice(0, -1); show(); };
+  ov.finish = () => { done?.(text.trim()); closeOverlay(ov); };
+  key(row, 'Apagar', ov.erase, 'wide');
+  key(row, 'Concluir', ov.finish, 'wide');
+  box.append(row);
+  ov.type = ch => { text += ch; show(); };
+  show();
+  setFocus(ov, letters[10], true);
+}
+
+/* ---------- Busca ---------- */
+function openSearch() {
+  const ov = openOverlay({ hints: [['ok', 'Abrir'], ['options', 'Opções'], ['back', 'Voltar']] });
+  ov.root.append(el('h2', '', 'Buscar'));
+  const input = el('input', 'field');
+  input.style.cssText = 'position:absolute;left:100px;top:122px;width:800px';
+  input.placeholder = 'Nome do jogo ou app';
+  const grid = el('div', 'scroll grid results');
+  ov.root.append(input, grid);
+  const norm = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const fill = () => {
+    grid.textContent = '';
+    state.games.filter(g => !g.hidden && norm(g.title).includes(norm(input.value.trim())))
+      .forEach(g => grid.append(card(ov, g, () => launch(g))));
+  };
+  focusable(ov, input, () => {
+    if (state.device === 'key') return input.focus();
+    openKeyboard('Buscar', input.value, () => setFocus(ov, grid.querySelector('[data-f]') || input, true), v => { input.value = v; fill(); });
+  });
+  input.onmousemove = null;
+  input.oninput = fill;
+  ov.refresh = fill;
+  fill();
+  setFocus(ov, input, true);
+  input.onclick();
+}
+
+/* ---------- Configurações ---------- */
+function openSettings() {
+  const ov = openOverlay({ hints: [['ok', 'Alterar'], ['back', 'Voltar']] });
+  ov.root.append(el('h2', '', 'Configurações'));
+  const panel = el('div', 'scroll panel');
+  ov.root.append(panel);
+  const s = state.settings;
+  const commit = () => { applySettings(); Bridge.call('saveSettings', s).catch(e => toast(e.message)); };
+  const toggle = (label, key) => {
+    const row = item(ov, panel, label, s[key] ? 'Ligado' : 'Desligado', () => {
+      s[key] = !s[key];
+      row.value_.textContent = s[key] ? 'Ligado' : 'Desligado';
+      commit();
+    });
+    return row;
+  };
+  const name = textField(ov, panel, 'Seu nome', s.name, v => { s.name = v; commit(); });
+  toggle('Sons de navegação', 'sounds');
+  toggle('Música ambiente', 'music');
+  const vol = item(ov, panel, 'Volume', s.volume + '%', () => {
+    s.volume = s.volume >= 100 ? 0 : s.volume + 10;
+    vol.value_.textContent = s.volume + '%';
+    commit();
+  });
+  toggle('Animação de abertura', 'bootAnimation');
+  toggle('Minimizar quando o jogo abrir', 'minimizeOnPlay');
+  toggle('Voltar quando o jogo fechar', 'returnOnExit');
+  toggle('Abrir junto com o Windows', 'autostart');
+  toggle('Buscar capas na internet', 'onlineArt');
+  item(ov, panel, 'Procurar jogos da Steam e Epic agora', '', async () => {
+    toast('Procurando…');
+    const r = await Bridge.call('rescan');
+    refresh(r.games);
+    toast(r.added ? `${r.added} jogo(s) novo(s)` : 'Nenhum jogo novo');
+  });
+  item(ov, panel, 'Versão', state.version, () => {});
+  setFocus(ov, name, true);
+}
+
+/* ---------- Central de controle ---------- */
+function openControl() {
+  const ov = openOverlay({ cls: 'shadow', hints: [['ok', 'Escolher'], ['back', 'Fechar']] });
+  const bar = el('div', 'cc');
+  ov.root.append(bar);
+  const button = (name, label, action) => {
+    const b = el('button', 'ccb');
+    b.innerHTML = `<i>${icon(name)}</i>`;
+    b.append(el('span', '', label));
+    bar.append(focusable(ov, b, () => { Sound.play('select'); closeOverlay(ov); action(); }));
+    return b;
+  };
+  const first = button('desktop', 'Área de trabalho', () => Bridge.call('minimize'));
+  button('library', 'Biblioteca', openLibrary);
+  button('settings', 'Configurações', openSettings);
+  button('moon', 'Suspender', () => Bridge.call('power', { action: 'sleep' }));
+  button('restart', 'Reiniciar', () => confirmBox('Reiniciar o computador?', 'Reiniciar', () => Bridge.call('power', { action: 'restart' })));
+  button('power', 'Desligar', () => confirmBox('Desligar o computador?', 'Desligar', () => Bridge.call('power', { action: 'shutdown' })));
+  button('close', 'Fechar launcher', () => Bridge.call('exit'));
+  setFocus(ov, first, true);
+}
+
+/* ---------- Comandos (teclado, controle) ---------- */
+function command(cmd) {
+  const ov = overlays.at(-1);
+  if (cmd === 'control') {
+    Sound.play('open');
+    if (ov?.root.querySelector('.cc')) return closeOverlay(ov);
+    return openControl();
+  }
+  if (ov) {
+    if (['up', 'down', 'left', 'right'].includes(cmd)) return moveFocus(ov, cmd);
+    if (cmd === 'ok') return ov.focused?.click();
+    if (cmd === 'back') { Sound.play('back'); return closeOverlay(ov); }
+    if (cmd === 'search' && ov.erase) return ov.erase();
+    if (cmd === 'options') {
+      if (ov.finish) return ov.finish();
+      const g = ov.focused?.game;
+      if (g && !g.add) { Sound.play('open'); openOptions(g); }
+    }
+    return;
+  }
+
+  if (cmd === 'search') { Sound.play('open'); return openSearch(); }
+  if (cmd === 'prevTab') return setTab('game');
+  if (cmd === 'nextTab') return setTab('media');
+  const items = homeItems(), now = items[state.index];
+  if (cmd === 'options') { if (now.special) return; Sound.play('open'); return openOptions(now); }
+  const before = JSON.stringify([state.zone, state.index, state.topIndex, state.actIndex]);
+
+  if (state.zone === 'row') {
+    if (cmd === 'left') state.index = Math.max(0, state.index - 1);
+    if (cmd === 'right') state.index = Math.min(items.length - 1, state.index + 1);
+    if (cmd === 'up') { state.zone = 'top'; state.topIndex = state.tab === 'game' ? 0 : 1; }
+    if (cmd === 'down') { state.zone = 'actions'; state.actIndex = 0; }
+    if (cmd === 'ok') return activate(now);
+    if (cmd === 'back') state.index = firstIndex();
+  } else if (state.zone === 'actions') {
+    if (cmd === 'left') state.actIndex = 0;
+    if (cmd === 'right' && !now.special) state.actIndex = 1;
+    if (cmd === 'up' || cmd === 'back') state.zone = 'row';
+    if (cmd === 'ok') {
+      if (state.actIndex === 1) { Sound.play('open'); return openOptions(now); }
+      return activate(now);
+    }
+  } else {
+    if (cmd === 'left') state.topIndex = Math.max(0, state.topIndex - 1);
+    if (cmd === 'right') state.topIndex = Math.min(topButtons().length - 1, state.topIndex + 1);
+    if (cmd === 'down' || cmd === 'back') state.zone = 'row';
+    if (cmd === 'ok') return topButtons()[state.topIndex].click();
+  }
+  if (before !== JSON.stringify([state.zone, state.index, state.topIndex, state.actIndex])) Sound.play('move');
+  render();
+}
+
+function renderHints() {
+  const glyph = {
+    ps: { ok: '✕', back: '○', search: '□', options: '△' },
+    xbox: { ok: 'A', back: 'B', search: 'X', options: 'Y' },
+    key: { ok: 'Enter', back: 'Esc', search: 'F', options: 'O' }
+  }[state.device];
+  const box = $('#hints');
+  box.textContent = '';
+  const list = overlays.length ? overlays.at(-1).hints || [] : [['options', 'Opções'], ['search', 'Buscar']];
+  for (const [key, label] of list) {
+    const d = el('div');
+    d.append(el('b', '', glyph[key]), el('span', '', label));
+    box.append(d);
+  }
+}
+
+/* ---------- Início do programa ---------- */
+function applySettings() {
+  $('#avatar').textContent = (state.settings.name || 'J').trim().charAt(0).toUpperCase();
+  Sound.configure(state.settings);
+}
+
+function fit() {
+  const scale = Math.min(innerWidth / 1600, innerHeight / 900);
+  const stage = $('#stage');
+  stage.style.width = innerWidth / scale + 'px';
+  stage.style.height = innerHeight / scale + 'px';
+  stage.style.transform = `scale(${scale})`;
+}
+
+const tick = () => $('#clock').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+
+async function start() {
+  addEventListener('resize', fit);
+  fit(); tick(); setInterval(tick, 5000);
+  document.querySelector('[data-act=search]').innerHTML = icon('search');
+  document.querySelector('[data-act=settings]').innerHTML = icon('settings');
+  document.querySelectorAll('.tab').forEach(t => t.onclick = () => setTab(t.dataset.tab));
+  document.querySelectorAll('.ticon').forEach(b => b.onclick = () => { Sound.play('open'); ({ search: openSearch, settings: openSettings, control: openControl })[b.dataset.act](); });
+  $('#play').onclick = () => activate(current());
+  $('#more').onclick = () => openOptions(current());
+
+  const data = await Bridge.call('init');
+  Object.assign(state, { games: data.games, settings: data.settings, version: data.version });
+  applySettings();
+  state.index = firstIndex();
+  buildRow();
+  render();
+
+  const splash = $('#splash');
+  const hide = () => { splash.classList.add('off'); setTimeout(() => splash.classList.add('gone'), 700); };
+  if (state.settings.bootAnimation) { Sound.play('boot'); setTimeout(hide, 2100); } else hide();
+
+  Bridge.on('games', d => refresh(d.games));
+  Bridge.on('gameExited', d => { overlays.filter(o => o.root.classList.contains('launching')).forEach(closeOverlay); refresh(d.games); });
+  Bridge.on('toast', d => toast(d.text));
+  window.appReady = true;
+}
