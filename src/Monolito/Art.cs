@@ -1,17 +1,20 @@
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Monolito;
 
 public sealed record ArtChoice(string Source, string Id, string Name, string? Thumb);
 
-/// <summary>Capas: cache local da Steam, loja pública e (com a sua chave) SteamGridDB.</summary>
+/// <summary>Capas: cache local da Steam, PlayStation Store, loja da Steam e (com a sua chave) SteamGridDB.</summary>
 public static class Art
 {
     public const string Host = "art.monolito";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
     private const string Cdn = "https://cdn.cloudflare.steamstatic.com/steam/apps/";
     private const string GridDb = "https://www.steamgriddb.com/api/v2/";
+    private const string Psn = "https://store.playstation.com/store/api/chihiro/00_09_000/";
     private const string Still = "types=static&nsfw=false&mimes=image/png,image/jpeg";
 
     private static string Url(string file) => $"https://{Host}/{file}";
@@ -70,6 +73,13 @@ public static class Art
             catch (Exception e) when (NetworkError(e)) { /* segue com a loja da Steam */ }
         }
 
+        try
+        {
+            var match = Best(await PsnSearchAsync(game.Title), game.Title);
+            if (match != null) found |= await FromPsnAsync(store, game, match.Id, replace && !found);
+        }
+        catch (Exception e) when (NetworkError(e)) { }
+
         var appId = game.Source == "steam" ? game.AppId : null;
         if (appId == null)
         {
@@ -101,7 +111,12 @@ public static class Art
                     ? "A chave do SteamGridDB não foi aceita" : "O SteamGridDB não respondeu";
             }
         }
-        try { items.AddRange((await SteamSearchAsync(term)).Take(10)); }
+        // as duas lojas ao mesmo tempo; se uma falhar, a outra aparece
+        var psn = SearchShorteningAsync(PsnSearchAsync, term);
+        var steam = SearchShorteningAsync(SteamSearchAsync, term);
+        try { items.AddRange((await psn).Take(5)); }
+        catch (Exception e) when (NetworkError(e)) { warning ??= "Sem resposta da PlayStation Store"; }
+        try { items.AddRange((await steam).Take(5)); }
         catch (Exception e) when (NetworkError(e)) { warning ??= "Sem resposta da Steam. Confira a internet"; }
         return (items, warning);
     }
@@ -109,14 +124,113 @@ public static class Art
     /// <summary>Troca as imagens pelas do resultado que você escolheu.</summary>
     public static async Task<bool> ApplyAsync(Store store, Game game, string source, string id)
     {
-        if (id.Length == 0 || !id.All(char.IsAsciiDigit)) return false;
+        // o código do produto vai parar num endereço: só letras, números, - e _
+        if (id.Length == 0 || !id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')) return false;
         try
         {
+            if (source == "psn")
+            {
+                if (!await FromPsnAsync(store, game, id, replace: true)) return false;
+                await LogoFromSteamAsync(store, game);
+                return true;
+            }
             return source == "griddb"
                 ? await FromGridDbAsync(store, game, "game/" + id, replace: true)
                 : await FromSteamAsync(store, game, id, replace: true);
         }
         catch (Exception e) when (NetworkError(e)) { return false; }
+    }
+
+    /// <summary>A PlayStation não tem logo separado: pega o da Steam só se o nome bater.</summary>
+    private static async Task LogoFromSteamAsync(Store store, Game game)
+    {
+        game.Logo = null; // o logo antigo podia ser de outro jogo
+        try
+        {
+            var match = Best(await SteamSearchAsync(game.Title), game.Title);
+            if (match != null) game.Logo = await DownloadAsync(store, game.Id, "logo", $"{Cdn}{match.Id}/logo.png");
+        }
+        catch (Exception e) when (NetworkError(e)) { }
+    }
+
+    private static async Task<bool> FromPsnAsync(Store store, Game game, string id, bool replace)
+    {
+        var (square, wide) = PsnImages(await Http.GetStringAsync(Psn + "container/BR/pt/999/" + id));
+        var found = false;
+
+        async Task<string?> Get(string? current, string kind, string? url)
+        {
+            if (url == null || (current != null && !replace)) return current;
+            var result = await DownloadAsync(store, game.Id, kind, url);
+            if (result == null) return current;
+            found = true;
+            return result;
+        }
+
+        game.Cover = await Get(game.Cover, "cover", square);
+        game.Hero = await Get(game.Hero, "hero", wide);
+        return found;
+    }
+
+    private static async Task<List<ArtChoice>> PsnSearchAsync(string title)
+    {
+        var term = CleanTerm(title).Replace("/", " ");
+        if (term.Length == 0) return [];
+        return ParsePsnSearch(await Http.GetStringAsync(Psn + "tumbler/BR/pt/999/" + Uri.EscapeDataString(term) + "?suggested_size=15&mode=game"));
+    }
+
+    // tipo 10 é a arte quadrada do console; 12 e 13 são as artes de fundo
+    private static string? Image(JsonElement item, params int[] types)
+    {
+        if (!item.TryGetProperty("images", out var images)) return null;
+        foreach (var type in types)
+            foreach (var image in images.EnumerateArray())
+                if (image.GetProperty("type").GetInt32() == type) return image.GetProperty("url").GetString();
+        return null;
+    }
+
+    public static (string? Square, string? Wide) PsnImages(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        return (Image(doc.RootElement, 10), Image(doc.RootElement, 12, 13));
+    }
+
+    /// <summary>Só o que tem arte quadrada; um por nome, preferindo o jogo completo de PS5.</summary>
+    public static List<ArtChoice> ParsePsnSearch(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("links", out var links)) return [];
+        string Text(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
+        bool Ps5(JsonElement e) => e.TryGetProperty("playable_platform", out var list) && list.EnumerateArray().Any(x => x.GetString()?.StartsWith("PS5") == true);
+
+        return links.EnumerateArray()
+            .Where(e => Image(e, 10) != null)
+            .OrderByDescending(e => Text(e, "game_contentType") == "Jogo completo")
+            .ThenByDescending(Ps5)
+            .Select(e => new ArtChoice("psn", Text(e, "id"), Text(e, "name"), Image(e, 10) + "?w=240"))
+            .DistinctBy(c => Normalize(c.Name))
+            .ToList();
+    }
+
+    /// <summary>Tira do nome o que atrapalha a busca: ™, versão do executável, abreviações.</summary>
+    public static string CleanTerm(string title)
+    {
+        var text = Regex.Replace(title, @"[™®©℠]|\([^)]*\)", " ");
+        text = Regex.Replace(text, @"[_.]|(?i)-?(win64|win32|x64|x86|shipping|launcher|client)\b", " ");
+        text = Regex.Replace(text, @"(?i)\bgta\b", "Grand Theft Auto");
+        return Regex.Replace(text, @"\s+", " ").Trim();
+    }
+
+    // sem resultado? tenta com menos palavras no fim
+    private static async Task<List<ArtChoice>> SearchShorteningAsync(Func<string, Task<List<ArtChoice>>> search, string term)
+    {
+        var words = CleanTerm(term).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (var count = words.Length; count > 0 && count >= words.Length - 2; count--)
+        {
+            var found = await search(string.Join(' ', words.Take(count)));
+            if (found.Count > 0) return found;
+        }
+        return [];
     }
 
     private static async Task<bool> FromSteamAsync(Store store, Game game, string appId, bool replace)
@@ -172,19 +286,19 @@ public static class Art
     }
 
     public static string Normalize(string s) =>
-        new(s.ToLowerInvariant().Where(char.IsLetterOrDigit).ToArray());
+        new(s.Normalize(NormalizationForm.FormD).ToLowerInvariant().Where(char.IsAsciiLetterOrDigit).ToArray());
 
     // só aceita nome igual ou que comece igual, para não pôr a capa de outro jogo
     public static ArtChoice? Best(IReadOnlyList<ArtChoice> items, string title)
     {
-        var wanted = Normalize(title);
+        var wanted = Normalize(CleanTerm(title));
         if (wanted.Length == 0) return null;
         return items.FirstOrDefault(i => Normalize(i.Name) == wanted)
             ?? items.FirstOrDefault(i => Normalize(i.Name).StartsWith(wanted, StringComparison.Ordinal));
     }
 
     private static async Task<List<ArtChoice>> SteamSearchAsync(string title) =>
-        ParseSteamSearch(await Http.GetStringAsync("https://store.steampowered.com/api/storesearch/?l=portuguese&cc=BR&term=" + Uri.EscapeDataString(title)));
+        ParseSteamSearch(await Http.GetStringAsync("https://store.steampowered.com/api/storesearch/?l=portuguese&cc=BR&term=" + Uri.EscapeDataString(CleanTerm(title))));
 
     public static List<ArtChoice> ParseSteamSearch(string json)
     {

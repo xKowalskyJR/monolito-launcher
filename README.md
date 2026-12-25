@@ -9,7 +9,7 @@ Dois cliques em **`Abrir Monolito.cmd`**.
 Jogos da Steam e da Epic aparecem sozinhos. Para os outros: último quadrado da fileira (Biblioteca) → **Cadastrar jogo** → escolher o `.exe` ou atalho. As capas aparecem sozinhas quando o nome bate; se não, escolha o jogo nos resultados logo abaixo, ou use imagens suas.
 
 ## Capas
-No jogo, **Opções → Buscar capas na internet** mostra os resultados para você escolher. Sem chave, vêm da loja da Steam.
+No jogo, **Opções → Buscar capas na internet** mostra os resultados para você escolher. Sem chave, vêm da PlayStation Store (ícone quadrado e fundo) e da loja da Steam.
 Para capas quadradas e jogos que não estão na Steam, crie uma chave gratuita em [steamgriddb.com](https://www.steamgriddb.com/profile/preferences/api) e cole em **Configurações**. Ela fica guardada só neste PC.
 
 ## Perfil

@@ -263,9 +263,6 @@ public sealed class MainForm : Form
                 if (!Directory.Exists(folder)) throw new InvalidOperationException("Pasta não encontrada.");
                 GameRunner.Open(folder);
                 return new { };
-            case "openStore":
-                GameRunner.Open(Steam.Root != null ? "steam://store" : "https://store.steampowered.com");
-                return new { };
             case "minimize":
                 WindowState = FormWindowState.Minimized;
                 return new { };

@@ -1,5 +1,11 @@
 # Versões
 
+## v1.4.0
+- Saiu o quadrado da loja da Steam: a fileira começa nos seus jogos.
+- Capas também da PlayStation Store: ícone quadrado e fundo como no PS5.
+- No cadastro, três quadros dizem o que é cada imagem (ícone, fundo, logo).
+- Busca de capas aceita melhor nomes com ™, acento, abreviação ou nome de executável.
+
 ## v1.3.0
 - Ao abrir, procura versão nova e atualiza sozinho, com barra de progresso na tela de abertura.
 - A atualização não abre mais janelas do Windows.

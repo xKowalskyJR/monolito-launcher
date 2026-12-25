@@ -32,7 +32,6 @@ body.covered #home{opacity:0;transform:scale(.98);pointer-events:none}
 .card .pic .label{align-content:center}
 .tile.special{display:grid;place-items:center}
 .tile.special svg{width:58px;height:58px}
-.tile.store{background:linear-gradient(145deg,#2a68e8,#0d3a9e)}
 .tile.lib{background:#1c222ecc}
 .tile::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px #ffffff1c}
 .tile.cur::after{box-shadow:inset 0 0 0 3px #fffc,inset 0 0 0 6px #0005}
@@ -150,15 +149,20 @@ input.field.searchbar{position:absolute;left:100px;top:122px;width:800px}
 
 /* ---------- Capas no cadastro ---------- */
 .hint{font-size:15px;opacity:.75;margin:0 4px}
-.preview{display:flex;gap:12px;flex:none}
-.preview:empty{display:none}
-.preview img{height:108px;border-radius:10px;background:#ffffff10;object-fit:cover}
-.preview .cover{width:108px}.preview .hero{width:232px}.preview .logo{width:160px;object-fit:contain;padding:8px}
-.picks{display:flex;gap:10px;flex:none}
+.slots{display:flex;gap:12px;flex:none}
+.slot{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:4px;padding:12px 10px;border-radius:14px;background:#ffffff10;text-align:center;transition:transform .15s var(--ease),background .15s,color .15s}
+.slot .shot{width:100%;height:118px;border-radius:10px;background:#00000045;display:grid;place-items:center;overflow:hidden;font-size:14px;color:#fff8;margin-bottom:6px}
+.slot img{width:100%;height:118px;object-fit:contain}
+.slot strong{font-size:19px;font-weight:600}
+.slot span{font-size:13px;opacity:.7;line-height:1.25;min-height:33px}
+.slot em{font-style:normal;font-size:13px;font-weight:600;margin-top:4px}
+.slot.focus{background:#fff;color:#10131b;transform:scale(1.04)}
+.picks{display:flex;flex-wrap:wrap;gap:10px;flex:none}
 .picks:empty{display:none}
 .pick{width:152px;padding:6px;border-radius:10px;background:#ffffff10;text-align:left;transition:transform .15s var(--ease),background .15s}
 .pick img{width:100%;height:58px;object-fit:contain;display:block}
 .pick small{display:block;font-size:12px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pick em{display:block;font-style:normal;font-size:11px;opacity:.55}
 .pick.focus{background:#fff;color:#10131b;transform:scale(1.06)}
 
 /* ---------- Movimento ---------- */

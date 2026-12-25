@@ -4,7 +4,6 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const ICON = {
   search: '<circle cx="10" cy="10" r="6.5"/><path d="M15 15l6 6"/>',
   settings: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/><circle cx="12" cy="12" r="6.8"/>',
-  store: '<path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 016 0v2"/>',
   library: '<path d="M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z" fill="currentColor"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>',
   power: '<path d="M12 3v9M7 6a8 8 0 1010 0"/>',
@@ -58,15 +57,15 @@ function tabGames() {
     .sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0) || a.title.localeCompare(b.title));
 }
 function homeItems() {
-  return [{ special: 'store', title: 'Loja da Steam' }, ...tabGames().slice(0, 14), { special: 'library', title: 'Biblioteca de jogos' }];
+  return [...tabGames().slice(0, 14), { special: 'library', title: 'Biblioteca de jogos' }];
 }
-const firstIndex = () => tabGames().length ? 1 : 0;
+const firstIndex = () => 0;
 
 function buildRow() {
   const row = $('#row');
   row.textContent = '';
   homeItems().forEach((item, i) => {
-    const tile = el('div', 'tile' + (item.special ? ' special ' + (item.special === 'store' ? 'store' : 'lib') : ''));
+    const tile = el('div', 'tile' + (item.special ? ' special lib' : ''));
     if (item.special) tile.innerHTML = icon(item.special);
     else picture(item, tile);
     tile.title = item.title;
@@ -133,8 +132,7 @@ function renderHero() {
     img.src = item.logo;
   } else img.removeAttribute('src');
 
-  $('#herosub').textContent = item.special === 'store' ? 'Abrir a loja no programa da Steam'
-    : item.special ? `${tabGames().length} jogos · cadastre novos aqui`
+  $('#herosub').textContent = item.special ? `${tabGames().length} jogos · cadastre novos aqui`
     : item.logo ? '' : sourceName(item);
   $('#play').textContent = item.special ? 'Abrir' : 'Jogar';
   $('#more').style.display = item.special ? 'none' : '';
@@ -170,7 +168,6 @@ function refresh(games) {
 
 /* ---------- Ações ---------- */
 function activate(item) {
-  if (item.special === 'store') { Sound.play('select'); return Bridge.call('openStore'); }
   if (item.special === 'library') { Sound.play('open'); return openLibrary(); }
   launch(item);
 }
@@ -391,33 +388,57 @@ function openEditor(original) {
   setFocus(ov, original ? title : focusables(ov)[2] || title, true);
 }
 
+const sourceLabel = found => ({ psn: 'PlayStation', steam: 'Steam', griddb: 'SteamGridDB' })[found.source];
+const SLOTS = [
+  ['cover', 'Ícone', 'O quadrado na fileira de jogos'],
+  ['hero', 'Fundo', 'A imagem da tela toda'],
+  ['logo', 'Logo', 'O nome do jogo, em cima do botão Jogar']
+];
+
 // Capas dentro do cadastro: procura pelo nome e já preenche quando o nome bate.
 function coverPicker(ov, panel, g) {
-  panel.append(el('div', 'lbl', 'Capas'));
-  const note = el('p', 'hint', 'Digite o nome ou escolha o programa que eu procuro as capas.');
-  const picks = el('div', 'picks'), preview = el('div', 'preview');
-  panel.append(note, preview, picks);
-  const fields = [['cover', 'Capa'], ['hero', 'Fundo'], ['logo', 'Logo']];
+  panel.append(el('div', 'lbl', 'Imagens do jogo'));
+  const note = el('p', 'hint');
+  const slots = el('div', 'slots'), picks = el('div', 'picks');
+  panel.append(note, slots);
   const mine = new Set(); // imagens que você escolheu à mão não são trocadas
-  const rows = {};
+  const shots = {}, actions = {};
   let asked = 0, timer, searched = g.title.trim();
 
+  // um quadro para cada imagem, dizendo onde ela aparece
+  for (const [key, label, where] of SLOTS) {
+    const card = el('button', 'slot ' + key);
+    shots[key] = el('div', 'shot');
+    actions[key] = el('em');
+    card.append(shots[key], el('strong', '', label), el('span', '', where), actions[key]);
+    slots.append(focusable(ov, card, async () => {
+      Sound.play('select');
+      const r = await Bridge.call('pickFile', { kind: 'image' });
+      if (!r.url) return;
+      g[key] = r.url;
+      mine.add(key);
+      paint();
+    }));
+  }
   const paint = () => {
-    preview.textContent = '';
-    for (const [key, label] of fields) {
-      rows[key].textContent = g[key] ? 'Definida · trocar…' : 'Escolher arquivo…';
-      if (!g[key]) continue;
-      const img = el('img', key);
-      img.src = g[key];
-      img.title = label;
-      preview.append(img);
+    for (const [key] of SLOTS) {
+      shots[key].textContent = '';
+      if (g[key]) { const img = el('img'); img.src = g[key]; shots[key].append(img); }
+      else shots[key].textContent = 'Sem imagem';
+      actions[key].textContent = g[key] ? 'Trocar por um arquivo' : 'Escolher um arquivo';
     }
   };
+  note.textContent = g.cover || g.hero || g.logo ? 'Estas são as imagens atuais.' : 'Digite o nome ou escolha o programa que eu procuro as imagens.';
+  item(ov, panel, 'Procurar imagens na internet', '', () => {
+    if (g.title.trim().length < 2) return toast('Digite o nome do jogo primeiro');
+    search();
+  });
+  panel.append(picks);
   const apply = async (found, turn) => {
     note.textContent = `Baixando as capas de `+found.name+`…`;
     const art = await Bridge.call('previewArt', { source: found.source, choice: found.id });
     if (turn !== asked) return;
-    for (const [key] of fields) if (!mine.has(key)) g[key] = art[key] || null;
+    for (const [key] of SLOTS) if (!mine.has(key)) g[key] = art[key] || null;
     note.textContent = art.found ? `Capas de ${found.name}. Se não for esse jogo, escolha outro abaixo.` : 'Esse não tem imagens. Escolha outro abaixo.';
     paint();
   };
@@ -431,10 +452,10 @@ function coverPicker(ov, panel, g) {
       const r = await Bridge.call('searchArt', { term });
       if (turn !== asked) return;
       picks.textContent = '';
-      r.items.slice(0, 5).forEach(found => {
+      r.items.slice(0, 10).forEach(found => {
         const b = el('button', 'pick');
         if (found.thumb) { const img = el('img'); img.src = found.thumb; b.append(img); }
-        b.append(el('small', '', found.name));
+        b.append(el('small', '', found.name), el('em', '', sourceLabel(found)));
         picks.append(focusable(ov, b, () => { Sound.play('select'); apply(found, ++asked).catch(e => note.textContent = e.message); }));
       });
       if (r.best >= 0) await apply(r.items[r.best], turn);
@@ -443,15 +464,6 @@ function coverPicker(ov, panel, g) {
       if (turn === asked) note.textContent = e.message;
     }
   };
-  for (const [key, label] of fields) {
-    rows[key] = item(ov, panel, label + ' do seu computador', '', async () => {
-      const r = await Bridge.call('pickFile', { kind: 'image' });
-      if (!r.url) return;
-      g[key] = r.url;
-      mine.add(key);
-      paint();
-    }).value_;
-  }
   paint();
   return {
     search,
@@ -661,7 +673,7 @@ function openArtPicker(game) {
         const pic = el('div', 'pic');
         if (found.thumb) { const img = el('img'); img.src = found.thumb; pic.append(img); }
         else pic.append(el('div', 'label', found.name));
-        c.append(pic, el('small', '', found.name), el('em', '', found.source === 'griddb' ? 'SteamGridDB' : 'Steam'));
+        c.append(pic, el('small', '', found.name), el('em', '', sourceLabel(found)));
         c.style.setProperty('--i', Math.min(i, 14));
         grid.append(focusable(ov, c, async () => {
           Sound.play('select');

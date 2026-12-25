@@ -207,9 +207,16 @@ public sealed class SelfTest(MainForm form, string output)
         // cadastro: digitar o nome já traz as capas
         await Js("state.device = 'key'; openEditor(null)");
         await Js("const n = overlays.at(-1).root.querySelector('input'); n.value = 'Portal 2'; n.oninput(); n.blur()");
-        Check("cadastro: o nome já traz as capas", await WaitFor("document.querySelector('.preview .cover')?.naturalWidth > 0 && document.querySelectorAll('.pick').length > 0", 25));
+        Check("cadastro: o nome já traz as capas", await WaitFor("document.querySelector('.slot.cover img')?.naturalWidth > 0 && document.querySelectorAll('.pick').length > 0", 25));
         await Js("document.querySelector('.picks').scrollIntoView({ block: 'center' })");
         await Shot("09b-cadastro-capas");
+        await Press("back");
+
+        await Js("state.device = 'key'; openEditor(null)");
+        await Js("const g = overlays.at(-1).root.querySelector('input'); g.value = 'God of War Ragnarök'; g.oninput(); g.blur()");
+        Check("capas da PlayStation: ícone quadrado e fundo", await WaitFor("(() => { const i = document.querySelector('.slot.cover img'); return i?.naturalWidth > 0 && i.naturalWidth === i.naturalHeight && document.querySelector('.slot.hero img')?.naturalWidth > 0 && [...document.querySelectorAll('.pick em')].some(e => e.textContent === 'PlayStation'); })()", 30));
+        await Js("document.querySelector('.picks').scrollIntoView({ block: 'end' })");
+        await Shot("09c-cadastro-playstation");
         await Press("back");
 
         await Js("state.device = 'key'; openSearch()");
@@ -255,6 +262,9 @@ public sealed class SelfTest(MainForm form, string output)
         Updater.CleanOld(velho);
         Check("atualização: troca os arquivos e limpa os antigos", File.ReadAllText(Path.Combine(velho, "a.dll")) == "novo"
             && File.Exists(Path.Combine(velho, "sub", "b.txt")) && !Directory.Exists(novo) && Directory.GetFiles(velho, "*.velho").Length == 0);
+        var psn = Art.ParsePsnSearch("""{"links":[{"id":"A-1","name":"Jogo™","game_contentType":"Jogo completo","playable_platform":["PS4™"],"images":[{"type":10,"url":"q4"}]},{"id":"A-2","name":"Jogo","game_contentType":"Jogo completo","playable_platform":["PS5"],"images":[{"type":10,"url":"q5"}]},{"id":"B","name":"Sem arte","images":[{"type":1,"url":"x"}]}]}""");
+        Check("capas: PlayStation prefere PS5, sem repetir e sem item sem arte", psn is [{ Id: "A-2", Thumb: "q5?w=240" }]);
+        Check("capas: limpa o nome antes de buscar", Art.CleanTerm("GTA V™ (x64)") == "Grand Theft Auto V" && Art.Normalize("Ragnarök™") == "ragnarok");
         var steam = Art.ParseSteamSearch("""{"total":1,"items":[{"id":5,"name":"Dirt Town","tiny_image":"u"}]}""");
         Check("capas: lê a busca da Steam e só aceita nome parecido", Art.Best(steam, "dirt town")?.Id == "5" && Art.Best(steam, "Outro Jogo") == null);
         var sgdb = Art.ParseGridDbGames("""{"success":true,"data":[{"id":7,"name":"X"}]}""");
@@ -349,7 +359,7 @@ public sealed class SelfTest(MainForm form, string output)
             restored = minimized && form.WindowState == FormWindowState.Normal;
         Check("jogo fecha e o launcher volta", restored);
         const string State = "JSON.stringify({ telas: overlays.map(o => o.root.className + ' ' + o.root.textContent.slice(0, 40)), fileira: homeItems().slice(0, 3).map(i => i.title), aviso: document.querySelector('#toast').textContent, ocupado: !!launch.busy })";
-        Check("último jogado fica em primeiro na fileira", await WaitFor($"!overlays.length && homeItems()[1].id === '{game.Id}'"));
+        Check("último jogado fica em primeiro na fileira", await WaitFor($"!overlays.length && homeItems()[0].id === '{game.Id}'"));
         _report.AppendLine("     estado: " + await Js(State));
 
         form.Store.Settings.CloseOnPlay = true;
