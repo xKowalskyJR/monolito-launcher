@@ -1,5 +1,11 @@
 # Versões
 
+## v1.6.0
+- Abertura nova: uma galáxia de pontos se junta no nome.
+- Na troca de capas, o resultado abre uma página com ícone, fundo e logo antes de usar.
+- Aviso de controle conectado com desenho, número, ligação (com ou sem fio) e bateria.
+- O contorno do item selecionado não é mais cortado nas listas de capas e na biblioteca.
+
 ## v1.5.2
 - Jogos da PlayStation vêm com o logo oficial quando a loja tem (GTA VI, por exemplo).
 - Miniaturas da PlayStation leves (não ficam mais quebradas).

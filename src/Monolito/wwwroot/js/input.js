@@ -56,10 +56,19 @@
   let swipe = null;
   const known = new Set();
 
+  // espera um instante: a bateria só vem com a primeira leitura, e a abertura precisa sair da frente
+  function announce(key) {
+    setTimeout(() => {
+      if (!$('#splash').classList.contains('gone')) return announce(key);
+      const at = native.pads.findIndex(p => p.key === key);
+      if (at >= 0) padToast(native.pads[at], at + 1);
+    }, 700);
+  }
+
   function onPad(s) {
     native = s;
     s.buttons.forEach(b => latched.add(b));
-    for (const p of s.pads) if (!known.has(p.key)) { known.add(p.key); device(p.kind); toast(p.name + ' conectado'); }
+    for (const p of s.pads) if (!known.has(p.key)) { known.add(p.key); device(p.kind); announce(p.key); }
     for (const key of [...known]) if (!s.pads.some(p => p.key === key)) known.delete(key);
     if (s.buttons.length || s.touch) device(s.kind);
     // touchpad: deslizar o dedo anda pelos itens

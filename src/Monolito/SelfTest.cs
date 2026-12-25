@@ -183,7 +183,15 @@ public sealed class SelfTest(MainForm form, string output)
         await Shot("04b-capas");
         await Js("const q = overlays.at(-1).root.querySelector('.searchbar'); q.value = 'Grand Theft Auto VI'; q.onchange()");
         Check("capas: as miniaturas do GTA VI carregam", await WaitFor("(() => { const i = [...document.querySelectorAll('.art .card img')].slice(0, 4); return /Auto VI/.test(document.querySelector('.art .card')?.textContent) && i.length === 4 && i.every(x => x.naturalWidth > 0); })()", 25));
+        await Press("down");
+        await Task.Delay(600);
         await Shot("04d-capas-gta6");
+        await Press("up", "ok");
+        Check("capas: o resultado abre a página com ícone, fundo e botão Usar", await WaitFor("document.querySelector('.store.ready .icon img')?.naturalWidth > 0 && document.querySelector('.store .bg img')?.naturalWidth > 0 && document.querySelector('.store .cta').textContent === 'Usar'", 30));
+        await Task.Delay(600);
+        await Shot("04e-capas-loja");
+        await Press("back");
+        Check("capas: voltar da página mantém os resultados", await True("!document.querySelector('.store:not(.leaving)') && document.querySelector('.art .card')"));
         await Press("back");
 
         await Js("openLibrary()");
@@ -242,7 +250,7 @@ public sealed class SelfTest(MainForm form, string output)
         // barra de atualização na abertura (só a tela, sem atualizar de verdade)
         await Js("document.querySelector('#splash').classList.remove('gone', 'off'); showProgress({ percent: 62, text: 'Preparando a versão nova…' })");
         await Shot("11-atualizando");
-        Check("atualização: barra aparece abaixo do nome", await True("document.querySelector('#upd.on') && document.querySelector('#upd').getBoundingClientRect().top > document.querySelector('.word').getBoundingClientRect().bottom"));
+        Check("atualização: barra aparece abaixo do nome", await True("document.querySelector('#upd.on') && document.querySelector('#upd').getBoundingClientRect().top > document.querySelector('#splashver').getBoundingClientRect().bottom"));
         await Js("hideSplash()");
         await Task.Delay(900);
     }
@@ -264,6 +272,9 @@ public sealed class SelfTest(MainForm form, string output)
         simple[0] = 0x01; simple[1] = simple[2] = 128; simple[5] = 0x82;
         Check("dualsense modo simples: triângulo e direita", Controllers.ParseSony(simple, true, true)?.Buttons == (1u << 3 | 1u << 15));
         Check("relatório desconhecido é ignorado", Controllers.ParseSony(new byte[78], true, true) == null);
+        var charged = new byte[78];
+        charged[0] = 0x31; charged[2] = charged[3] = 128; charged[9] = 8; charged[54] = 0x17;
+        Check("dualsense: lê a bateria e se está carregando", Controllers.ParseSony(charged, true, true) is { Battery: 75, Charging: true });
         var novo = Path.Combine(output, "troca-novo");
         var velho = Path.Combine(output, "troca-velho");
         Directory.CreateDirectory(Path.Combine(novo, "sub"));
@@ -377,6 +388,10 @@ public sealed class SelfTest(MainForm form, string output)
         Check("controle: triângulo abre as opções", await WaitFor("document.querySelector('.side')", 3));
         await Tap(1);
         Check("controle: bolinha volta", await WaitFor("!overlays.length", 3));
+        form.SendPad(new PadSnapshot("ps", [], [0, 0], null, [new PadDevice("t2", "ps", "DualSense") { Wireless = true, Battery = 75 }]));
+        Check("controle: aviso de conectado com a bateria", await WaitFor("/DualSense conectado.*Controle 1.*Bateria 75%/.test(document.querySelector('#padtoast.on')?.textContent)", 5));
+        await Task.Delay(500);
+        await Shot("10b-controle-conectado");
         await Pad([], -1);
         await Task.Delay(800);
         await Pad([]);

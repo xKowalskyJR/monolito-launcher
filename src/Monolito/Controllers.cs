@@ -8,10 +8,17 @@ namespace Monolito;
 public sealed record PadState(uint Buttons, double X, double Y, int? TouchX, int? TouchY)
 {
     public static readonly PadState Empty = new(0, 0, 0, null, null);
+    public int? Battery { get; init; } // 0 a 100; null = o controle não informou
+    public bool Charging { get; init; }
     public bool Active => Buttons != 0 || Math.Abs(X) > .5 || Math.Abs(Y) > .5 || TouchX != null;
 }
 
-public sealed record PadDevice(string Key, string Kind, string Name); // Kind: ps | xbox
+public sealed record PadDevice(string Key, string Kind, string Name) // Kind: ps | xbox
+{
+    public bool Wireless { get; init; }
+    public int? Battery { get; init; }
+    public bool Charging { get; init; }
+}
 
 public sealed record PadSnapshot(string Kind, int[] Buttons, double[] Axes, int[]? Touch, PadDevice[] Pads);
 
@@ -50,7 +57,7 @@ public sealed class Controllers : IDisposable
                 if (state.TouchX is { } tx && state.TouchY is { } ty) touch ??= [tx, ty];
             }
             return new PadSnapshot(_kind, Enumerable.Range(0, 18).Where(i => (buttons & (1u << i)) != 0).ToArray(),
-                [x, y], touch, _pads.Values.Select(p => p.Device).ToArray());
+                [x, y], touch, _pads.Values.Select(p => p.Device with { Battery = p.State.Battery, Charging = p.State.Charging }).ToArray());
         }
     }
 
@@ -108,7 +115,7 @@ public sealed class Controllers : IDisposable
                 var dualSense = attributes.ProductId is 0x0CE6 or 0x0DF2;
                 new Thread(() =>
                 {
-                    ReadSony(path, handle, new PadDevice(path, "ps", name), dualSense, bluetooth);
+                    ReadSony(path, handle, new PadDevice(path, "ps", name) { Wireless = bluetooth }, dualSense, bluetooth);
                     lock (open) open.Remove(path);
                 }) { IsBackground = true, Name = "controle-" + name }.Start();
             }
@@ -197,7 +204,32 @@ public sealed class Controllers : IDisposable
             tx = (r[touch + 1] | (r[touch + 2] & 0x0F) << 8) / 16 * 16;
             ty = ((r[touch + 2] >> 4) | r[touch + 3] << 4) / 16 * 16;
         }
-        return new PadState(mask, Axis((r[sticks] - 127.5) / 127.5), Axis((r[sticks + 1] - 127.5) / 127.5), tx, ty);
+        var (battery, charging) = SonyBattery(r, dualSense, bluetooth);
+        return new PadState(mask, Axis((r[sticks] - 127.5) / 127.5), Axis((r[sticks + 1] - 127.5) / 127.5), tx, ty)
+            { Battery = battery, Charging = charging };
+    }
+
+    // onde a bateria fica em cada relatório completo (o modo simples não traz)
+    private static (int?, bool) SonyBattery(ReadOnlySpan<byte> r, bool dualSense, bool bluetooth)
+    {
+        if (dualSense)
+        {
+            var at = r[0] == 0x31 ? 54 : r[0] == 0x01 && !bluetooth ? 53 : -1;
+            if (at < 0 || r.Length <= at) return (null, false);
+            var level = r[at] & 0x0F;
+            return (r[at] >> 4) switch
+            {
+                0 => (Math.Min(level * 10 + 5, 100), false),
+                1 => (Math.Min(level * 10 + 5, 100), true),
+                2 => (100, false),
+                _ => (null, false),
+            };
+        }
+        var index = r[0] == 0x11 ? 32 : r[0] == 0x01 && !bluetooth ? 30 : -1;
+        if (index < 0 || r.Length <= index) return (null, false);
+        var value = r[index] & 0x0F;
+        var cable = (r[index] & 0x10) != 0;
+        return (value >= 10 ? 100 : value * 10 + 5, cable && value < 11);
     }
 
     // zona morta e passos de 0.1
@@ -212,6 +244,10 @@ public sealed class Controllers : IDisposable
     // ordinal 100 = igual ao GetState, mas inclui o botão Guide
     [DllImport("xinput1_4.dll", EntryPoint = "#100")] private static extern int XInputGetStateEx(int index, out XState state);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct XBattery { public byte Type, Level; }
+    [DllImport("xinput1_4.dll")] private static extern int XInputGetBatteryInformation(int index, byte device, out XBattery battery);
+
     private static readonly (ushort Mask, int Button)[] XMap =
     [
         (0x0001, 12), (0x0002, 13), (0x0004, 14), (0x0008, 15), (0x0010, 9), (0x0020, 8), (0x0100, 4),
@@ -221,6 +257,7 @@ public sealed class Controllers : IDisposable
     private void PollXInput()
     {
         var connected = new bool[4];
+        var power = new XBattery[4];
         for (var tick = 0; !_stop; tick++)
         {
             for (var i = 0; i < 4; i++)
@@ -235,8 +272,12 @@ public sealed class Controllers : IDisposable
                 uint mask = 0;
                 foreach (var (bit, button) in XMap)
                     if ((state.Pad.Buttons & bit) != 0) mask |= 1u << button;
-                Update(new PadDevice(key, "xbox", "Controle Xbox"),
-                    new PadState(mask, Axis(state.Pad.LX / 32767.0), Axis(-state.Pad.LY / 32767.0), null, null));
+                // a bateria muda devagar: perguntar de vez em quando basta (tipo 1 = com fio)
+                if (tick % 600 == 0 || power[i].Type == 0) XInputGetBatteryInformation(i, 0, out power[i]);
+                var wireless = power[i].Type is 2 or 3;
+                Update(new PadDevice(key, "xbox", "Controle Xbox") { Wireless = wireless },
+                    new PadState(mask, Axis(state.Pad.LX / 32767.0), Axis(-state.Pad.LY / 32767.0), null, null)
+                        { Battery = wireless ? power[i].Level switch { 0 => 5, 1 => 30, 2 => 65, _ => 100 } : null });
             }
             Thread.Sleep(8);
         }

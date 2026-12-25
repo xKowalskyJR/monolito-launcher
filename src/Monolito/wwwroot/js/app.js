@@ -760,8 +760,60 @@ function openProfile() {
 }
 
 /* ---------- Escolher capas na internet ---------- */
+// Página do resultado, como numa loja: mostra o que vai ser usado antes de aplicar.
+function openArtStore(game, found, done) {
+  const ov = openOverlay({ hints: [['ok', 'Escolher'], ['back', 'Voltar']] });
+  ov.root.classList.add('store');
+  const back = el('div', 'bg'), info = el('div', 'info');
+  const icon = el('div', 'icon'), side = el('div'), title = el('div', 'title');
+  const status = el('p', '', 'Baixando as imagens…'), buttons = el('div', 'buttons');
+  if (found.thumb) icon.append(thumbImage(found.thumb));
+  title.append(el('h3', '', found.name));
+  side.append(title, el('em', '', sourceLabel(found)), status, buttons);
+  info.append(icon, side);
+  ov.root.append(back, info);
+
+  const button = (text, action) => {
+    const b = el('button', 'cta', text);
+    buttons.append(focusable(ov, b, () => { Sound.play('select'); action(); }));
+    return b;
+  };
+  let ready = false, busy = false;
+  const use = button('Usar', async () => {
+    if (!ready || busy) return;
+    busy = true;
+    status.textContent = 'Aplicando…';
+    try {
+      const applied = await Bridge.call('applyArt', { id: game.id, source: found.source, choice: found.id });
+      if (!applied.found) status.textContent = 'Esse resultado não tem imagens. Volte e escolha outro';
+      else if (overlays.includes(ov)) { closeOverlay(ov); done(applied.games); }
+    } catch (e) { status.textContent = e.message; }
+    busy = false;
+  });
+  button('Voltar', () => closeOverlay(ov));
+  setFocus(ov, use, true);
+
+  const picture = (src, cls, parent) => {
+    const img = el('img', cls);
+    img.src = src;
+    parent.append(img);
+    return img;
+  };
+  Bridge.call('previewArt', { source: found.source, choice: found.id }).then(art => {
+    if (!overlays.includes(ov)) return;
+    if (!art.found) { status.textContent = 'Esse resultado não tem imagens. Volte e escolha outro'; return; }
+    ready = true;
+    ov.root.classList.add('ready');
+    if (art.hero) picture(art.hero, '', back);
+    if (art.cover) { icon.textContent = ''; picture(art.cover, '', icon); }
+    if (art.logo) { title.textContent = ''; picture(art.logo, 'logo', title); title.append(el('h3', 'small', found.name)); }
+    const missing = [!art.cover && 'ícone', !art.hero && 'fundo', !art.logo && 'logo'].filter(Boolean);
+    status.textContent = missing.length ? 'Este não tem ' + missing.join(' nem ') : 'Ícone, fundo e logo';
+  }).catch(e => { if (overlays.includes(ov)) status.textContent = e.message; });
+}
+
 function openArtPicker(game) {
-  const ov = openOverlay({ hints: [['ok', 'Usar estas imagens'], ['back', 'Voltar']] });
+  const ov = openOverlay({ hints: [['ok', 'Ver'], ['back', 'Voltar']] });
   ov.root.append(el('h2', '', 'Capas para ' + game.title));
   const input = el('input', 'field searchbar');
   input.value = game.title;
@@ -784,12 +836,9 @@ function openArtPicker(game) {
         else pic.append(el('div', 'label', found.name));
         c.append(pic, el('small', '', found.name), el('em', '', sourceLabel(found)));
         c.style.setProperty('--i', Math.min(i, 14));
-        grid.append(focusable(ov, c, async () => {
+        grid.append(focusable(ov, c, () => {
           Sound.play('select');
-          note.textContent = 'Baixando…';
-          const applied = await Bridge.call('applyArt', { id: game.id, source: found.source, choice: found.id });
-          if (applied.found) { closeOverlay(ov); refresh(applied.games); toast('Capas atualizadas'); }
-          else note.textContent = 'Esse resultado não tem imagens. Escolha outro';
+          openArtStore(game, found, games => { closeOverlay(ov); refresh(games); toast('Capas atualizadas'); });
         }));
       });
       if (grid.firstChild) setFocus(ov, grid.firstChild, true);
@@ -807,6 +856,34 @@ function openArtPicker(game) {
   search();
 }
 
+/* ---------- Aviso de controle ---------- */
+const PADART = '<svg class="ctl" viewBox="0 0 120 84"><path class="body" d="M34 10h52c14 0 22 12 27 34 5 21 4 34-6 36-9 2-15-12-24-20H37c-9 8-15 22-24 20-10-2-11-15-6-36C12 22 20 10 34 10z"/><rect class="pad" x="42" y="14" width="36" height="22" rx="6"/><path class="line" d="M25 28v14M18 35h14"/><circle class="dot" cx="95" cy="28" r="3"/><circle class="dot" cx="102" cy="35" r="3"/><circle class="dot" cx="95" cy="42" r="3"/><circle class="dot" cx="88" cy="35" r="3"/><circle class="stick" cx="44" cy="50" r="7"/><circle class="stick" cx="76" cy="50" r="7"/></svg>';
+const LINK = {
+  wireless: '<svg viewBox="0 0 24 24"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></svg>',
+  cable: '<svg viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4"/></svg>',
+};
+
+function padToast(pad, number) {
+  const box = $('#padtoast');
+  const art = el('div', 'art'), link = el('i', pad.wireless ? 'bt' : 'usb'), text = el('div'), sub = el('small');
+  art.innerHTML = PADART;
+  link.innerHTML = LINK[pad.wireless ? 'wireless' : 'cable'];
+  art.append(link);
+  sub.append(el('span', '', `Controle ${number}`));
+  if (pad.battery != null) {
+    const cell = el('u', pad.battery <= 20 && !pad.charging ? 'low' : ''), fill = el('s');
+    fill.style.width = pad.battery + '%';
+    cell.append(fill);
+    sub.append(el('span', 'sep', '•'), el('span', '', pad.charging ? `Carregando ${pad.battery}%` : `Bateria ${pad.battery}%`), cell);
+  } else if (!pad.wireless) sub.append(el('span', 'sep', '•'), el('span', '', 'Com fio'));
+  text.append(el('strong', '', `${pad.name} conectado`), sub);
+  box.textContent = '';
+  box.append(art, text);
+  box.classList.add('on');
+  clearTimeout(padToast.timer);
+  padToast.timer = setTimeout(() => box.classList.remove('on'), 4500);
+}
+
 /* ---------- Atualização ---------- */
 function showProgress({ percent, text }) {
   $('#upd').classList.add('on');
@@ -819,6 +896,7 @@ async function runUpdate(latest) {
   const splash = $('#splash');
   closeAll();
   splash.classList.remove('gone', 'off');
+  Splash.still();
   showProgress({ percent: 3, text: `Atualizando para a versão ${latest}…` });
   try {
     await Bridge.call('update', { latest }); // o programa fecha e abre de novo
@@ -833,7 +911,7 @@ async function runUpdate(latest) {
 function hideSplash() {
   const splash = $('#splash');
   splash.classList.add('off');
-  setTimeout(() => { splash.classList.add('gone'); $('#upd').classList.remove('on'); }, 700);
+  setTimeout(() => { splash.classList.add('gone'); $('#upd').classList.remove('on'); Splash.stop(); }, 500);
 }
 
 async function checkUpdate() {
@@ -992,7 +1070,7 @@ async function start() {
 
   const found = findUpdate();
   Bridge.on('update', showProgress);
-  const intro = state.settings.bootAnimation ? 2100 : 0;
+  const intro = state.settings.bootAnimation ? 2300 : 0;
   if (intro) Sound.play('boot');
   Promise.all([found, new Promise(r => setTimeout(r, intro))]).then(([latest]) => latest ? runUpdate(latest) : hideSplash());
 
