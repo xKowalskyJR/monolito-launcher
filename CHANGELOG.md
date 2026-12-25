@@ -7,7 +7,7 @@
 - Segurar PS por 1 segundo traz o launcher de volta.
 - Atualização pelo próprio launcher.
 
-## v1.0.0
+### Também nesta versão
 - Primeiro ícone próprio.
 - Jogos recém-instalados aparecem ao abrir.
 - Alt+Tab cala a música e ignora o controle.

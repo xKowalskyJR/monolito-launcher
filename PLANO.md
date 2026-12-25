@@ -60,7 +60,6 @@ Animações só com `transform` e `opacity`, imagens pré-carregadas, janela min
 |---|---|
 | v0.1.0 | plano e testes de layout |
 | v0.3.0 | interface, app Windows, Steam, Epic, cadastro manual, autoteste |
-| v1.0.0 | testes de controle e fluidez |
 | v1.1.0 | nome Monólito, controle direto com touchpad, atualização pelo launcher |
 
 ## Como saber que está pronto

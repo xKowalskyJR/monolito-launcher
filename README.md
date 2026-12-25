@@ -38,7 +38,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
 Ele compila, roda o autoteste (a tela do launcher aparece sozinha por cerca de um minuto) e atualiza a pasta `dist`.
-Voltar para uma versão anterior: `git checkout v1.0.0` e rodar o `build.ps1`.
+Voltar para uma versão anterior: `git checkout v0.3.0` e rodar o `build.ps1`.
 
 ## Onde ficam seus dados
 `%LOCALAPPDATA%\MonolitoLauncher`: lista de jogos, configurações e capas. Atualizar o programa não apaga nada.
