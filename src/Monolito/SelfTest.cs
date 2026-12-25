@@ -293,6 +293,7 @@ public sealed class SelfTest(MainForm form, string output)
         var lojaSeis = new Store(Path.Combine(output, "loja6"));
         await Art.ApplyAsync(lojaSeis, six, "psn", "EP1004-PPSA01547_00-GTAVISTANDARD001");
         Check("capas: GTA VI vem com ícone, fundo e o logo dele", six is { Cover: not null, Hero: not null, Logo: not null });
+        Check("capas: usa a arte da tela do PS5 (com os personagens)", Art.PsnHubArt("""x{"role":"GAMEHUB_COVER_ART","type":"IMAGE","url":"https://image.api.playstation.com/a/h.png"}""") == "https://image.api.playstation.com/a/h.png?w=1920" && Art.PsnHubArt("nada") == null);
         var other = new List<ArtChoice> { new("steam", "1", "Grand Theft Auto: Vice City – The Definitive Edition", null) };
         Check("capas: GTA VI não pega o logo do Vice City", Art.Best(other, "Grand Theft Auto VI") == null && Art.Best(other, "Grand Theft Auto: Vice City") != null);
         var buried = Art.ParsePsnSearch("""{"links":[{"id":"V","name":"Saga V","game_contentType":"Jogo completo","images":[{"type":10,"url":"a"}]},{"id":"VI","name":"Saga VI","game_contentType":"Conjunto","images":[{"type":10,"url":"b"}]}]}""", "saga vi");

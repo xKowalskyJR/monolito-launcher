@@ -169,24 +169,29 @@ public static class Art
         }
 
         game.Cover = await Get(game.Cover, "cover", square);
-        game.Hero = await Get(game.Hero, "hero", wide);
-        if (game.Logo == null || replace) game.Logo = await Get(game.Logo, "logo", await PsnLogoAsync(id));
+        var page = await PsnPageAsync(id);
+        // a arte que o PS5 usa na tela do jogo (com os personagens) vale mais que o fundo liso
+        game.Hero = await Get(game.Hero, "hero", PsnHubArt(page) ?? wide);
+        if (game.Logo == null || replace) game.Logo = await Get(game.Logo, "logo", PsnLogo(page));
         return found;
     }
 
-    // o logo só aparece na página do produto (jogos de PS4 e PS5)
-    private static async Task<string?> PsnLogoAsync(string id)
+    // o logo e a arte da tela do jogo só aparecem na página do produto (jogos de PS4 e PS5)
+    private static async Task<string> PsnPageAsync(string id)
     {
-        try { return PsnLogo(await Http.GetStringAsync("https://store.playstation.com/pt-br/product/" + id)); }
-        catch (Exception e) when (NetworkError(e)) { return null; }
+        try { return await Http.GetStringAsync("https://store.playstation.com/pt-br/product/" + id); }
+        catch (Exception e) when (NetworkError(e)) { return ""; }
     }
 
-    public static string? PsnLogo(string page)
+    private static string? PsnMedia(string page, string role)
     {
-        var match = Regex.Match(page, "\"role\":\"LOGO\",\"type\":\"IMAGE\",\"url\":\"(https://image\\.api\\.playstation\\.com/[^\"\\\\?]+)\"");
-        return match.Success ? match.Groups[1].Value + "?w=800" : null;
+        var match = Regex.Match(page, "\"role\":\"" + role + "\",\"type\":\"IMAGE\",\"url\":\"(https://image\\.api\\.playstation\\.com/[^\"\\\\?]+)\"");
+        return match.Success ? match.Groups[1].Value : null;
     }
 
+    public static string? PsnLogo(string page) => PsnMedia(page, "LOGO") is { } url ? url + "?w=800" : null;
+
+    public static string? PsnHubArt(string page) => PsnMedia(page, "GAMEHUB_COVER_ART") is { } url ? url + "?w=1920" : null;
     private static async Task<List<ArtChoice>> PsnSearchAsync(string title)
     {
         var term = CleanTerm(title).Replace("/", " ");

@@ -1,6 +1,7 @@
 # Versões
 
 ## v1.6.1
+- Fundo dos jogos da PlayStation: a mesma arte da tela do PS5, com os personagens. Jogos já cadastrados precisam escolher a capa de novo.
 - Na busca de capas, o nome igual ao pesquisado aparece primeiro, venha da Steam ou da PlayStation.
 
 ## v1.6.0
