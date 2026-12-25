@@ -24,8 +24,20 @@ internal static class Program
             ?? (selfTest != null ? Path.Combine(selfTest, "data") : null)
             ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MonolitoLauncher");
 
+        // depois de atualizar, espera o programa antigo sair antes de abrir
+        if (int.TryParse(Option("--esperar"), out var previous))
+        {
+            try { System.Diagnostics.Process.GetProcessById(previous).WaitForExit(20000); }
+            catch (ArgumentException) { } // já saiu
+        }
+        Updater.CleanOld(AppContext.BaseDirectory);
+
         // Uma instância só: abrir de novo traz a janela que já existe.
-        var suffix = selfTest != null ? ".test" : "";
+        // Outra pasta de dados conta como outro launcher (usado nos testes).
+        var normal = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MonolitoLauncher");
+        var suffix = selfTest != null ? ".test"
+            : Path.GetFullPath(data).Equals(normal, StringComparison.OrdinalIgnoreCase) ? ""
+            : "." + Art.Normalize(Path.GetFullPath(data));
         using var mutex = new Mutex(true, "MonolitoLauncher" + suffix, out var first);
         using var show = new EventWaitHandle(false, EventResetMode.AutoReset, "MonolitoLauncher.Show" + suffix);
         if (!first)
@@ -36,6 +48,7 @@ internal static class Program
 
         ApplicationConfiguration.Initialize();
         using var form = new MainForm(Path.GetFullPath(data), selfTest, args.Contains("--windowed"));
+        if (previous != 0) form.Shown += (_, _) => form.Restore();
         var wait = ThreadPool.RegisterWaitForSingleObject(show, (_, _) =>
         {
             if (form.IsHandleCreated) form.BeginInvoke(form.Restore);

@@ -360,7 +360,8 @@ function openEditor(original) {
   const panel = el('div', 'scroll panel');
   ov.root.append(panel);
 
-  const title = textField(ov, panel, 'Nome', g.title, v => g.title = v);
+  let covers;
+  const title = textField(ov, panel, 'Nome', g.title, v => { g.title = v; covers.later(); });
   const imported = g.source === 'steam' || g.source === 'epic';
   let pathInput;
   if (!imported) {
@@ -370,17 +371,11 @@ function openEditor(original) {
       if (!r.path) return;
       g.path = pathInput.value = r.path;
       if (!g.title) g.title = title.value = r.name;
+      covers.search();
     });
     textField(ov, panel, 'Opções de inicialização (opcional)', g.args, v => g.args = v);
   }
-  for (const [key, label] of [['cover', 'Capa (quadrada)'], ['hero', 'Imagem de fundo'], ['logo', 'Logo']]) {
-    const row = item(ov, panel, label, g[key] ? 'Definida · trocar…' : 'Escolher imagem…', async () => {
-      const r = await Bridge.call('pickFile', { kind: 'image' });
-      if (!r.url) return;
-      g[key] = r.url;
-      row.value_.textContent = 'Definida · trocar…';
-    });
-  }
+  covers = coverPicker(ov, panel, g);
   item(ov, panel, 'Salvar', '', async () => {
     g.title = g.title.trim();
     if (!g.title) return toast('Digite o nome');
@@ -394,6 +389,74 @@ function openEditor(original) {
     }
   });
   setFocus(ov, original ? title : focusables(ov)[2] || title, true);
+}
+
+// Capas dentro do cadastro: procura pelo nome e já preenche quando o nome bate.
+function coverPicker(ov, panel, g) {
+  panel.append(el('div', 'lbl', 'Capas'));
+  const note = el('p', 'hint', 'Digite o nome ou escolha o programa que eu procuro as capas.');
+  const picks = el('div', 'picks'), preview = el('div', 'preview');
+  panel.append(note, preview, picks);
+  const fields = [['cover', 'Capa'], ['hero', 'Fundo'], ['logo', 'Logo']];
+  const mine = new Set(); // imagens que você escolheu à mão não são trocadas
+  const rows = {};
+  let asked = 0, timer, searched = g.title.trim();
+
+  const paint = () => {
+    preview.textContent = '';
+    for (const [key, label] of fields) {
+      rows[key].textContent = g[key] ? 'Definida · trocar…' : 'Escolher arquivo…';
+      if (!g[key]) continue;
+      const img = el('img', key);
+      img.src = g[key];
+      img.title = label;
+      preview.append(img);
+    }
+  };
+  const apply = async (found, turn) => {
+    note.textContent = `Baixando as capas de `+found.name+`…`;
+    const art = await Bridge.call('previewArt', { source: found.source, choice: found.id });
+    if (turn !== asked) return;
+    for (const [key] of fields) if (!mine.has(key)) g[key] = art[key] || null;
+    note.textContent = art.found ? `Capas de ${found.name}. Se não for esse jogo, escolha outro abaixo.` : 'Esse não tem imagens. Escolha outro abaixo.';
+    paint();
+  };
+  const search = async () => {
+    clearTimeout(timer);
+    const term = g.title.trim(), turn = ++asked;
+    if (term.length < 2) return;
+    searched = term;
+    note.textContent = 'Procurando capas…';
+    try {
+      const r = await Bridge.call('searchArt', { term });
+      if (turn !== asked) return;
+      picks.textContent = '';
+      r.items.slice(0, 5).forEach(found => {
+        const b = el('button', 'pick');
+        if (found.thumb) { const img = el('img'); img.src = found.thumb; b.append(img); }
+        b.append(el('small', '', found.name));
+        picks.append(focusable(ov, b, () => { Sound.play('select'); apply(found, ++asked).catch(e => note.textContent = e.message); }));
+      });
+      if (r.best >= 0) await apply(r.items[r.best], turn);
+      else note.textContent = r.items.length ? 'Qual destes é o jogo?' : r.warning || 'Nada com esse nome. Ajuste o nome ou escolha arquivos.';
+    } catch (e) {
+      if (turn === asked) note.textContent = e.message;
+    }
+  };
+  for (const [key, label] of fields) {
+    rows[key] = item(ov, panel, label + ' do seu computador', '', async () => {
+      const r = await Bridge.call('pickFile', { kind: 'image' });
+      if (!r.url) return;
+      g[key] = r.url;
+      mine.add(key);
+      paint();
+    }).value_;
+  }
+  paint();
+  return {
+    search,
+    later() { clearTimeout(timer); if (g.title.trim() !== searched) timer = setTimeout(() => ov.root.isConnected && search(), 900); }
+  };
 }
 
 /* ---------- Teclado virtual ---------- */
@@ -509,8 +572,8 @@ function openSettings() {
     try { const r = await Bridge.call('allArt'); refresh(r.games); toast(`Capas atualizadas em ${r.count} jogo(s)`); }
     catch (e) { toast(e.message); }
   }));
-  toggle('Avisar quando houver atualização', 'checkUpdates');
-  item(ov, panel, 'Procurar atualização', '', () => checkUpdate(true));
+  toggle('Atualizar sozinho ao abrir', 'checkUpdates');
+  item(ov, panel, 'Procurar atualização', '', checkUpdate);
   item(ov, panel, 'Procurar jogos da Steam e Epic agora', '', async () => {
     toast('Procurando…');
     const r = await Bridge.call('rescan');
@@ -624,17 +687,51 @@ function openArtPicker(game) {
 }
 
 /* ---------- Atualização ---------- */
-async function checkUpdate(asked) {
-  if (asked) toast('Procurando atualização…');
+function showProgress({ percent, text }) {
+  $('#upd').classList.add('on');
+  $('#upd i').style.width = percent + '%';
+  $('#upd p').textContent = text;
+}
+
+// A barra fica logo abaixo do nome, na própria tela de abertura.
+async function runUpdate(latest) {
+  const splash = $('#splash');
+  closeAll();
+  splash.classList.remove('gone', 'off');
+  showProgress({ percent: 3, text: `Atualizando para a versão ${latest}…` });
+  try {
+    await Bridge.call('update', { latest }); // o programa fecha e abre de novo
+  } catch (e) {
+    showProgress({ percent: 0, text: 'Não deu para atualizar agora' });
+    await new Promise(r => setTimeout(r, 2500));
+    hideSplash();
+    toast(e.message);
+  }
+}
+
+function hideSplash() {
+  const splash = $('#splash');
+  splash.classList.add('off');
+  setTimeout(() => { splash.classList.add('gone'); $('#upd').classList.remove('on'); }, 700);
+}
+
+async function checkUpdate() {
+  toast('Procurando atualização…');
   try {
     const r = await Bridge.call('checkUpdate');
-    if (!r.available) { if (asked) toast('Você já está na versão mais nova'); return; }
-    if (!asked) return toast(`Versão ${r.latest} disponível: atualize em Configurações`);
-    confirmBox(`Atualizar para a versão ${r.latest}? O launcher fecha e abre de novo sozinho.`, 'Atualizar',
-      () => Bridge.call('update').catch(e => toast(e.message)));
+    if (r.available) await runUpdate(r.latest);
+    else toast('Você já está na versão mais nova');
   } catch (e) {
-    if (asked) toast(e.message);
+    toast(e.message);
   }
+}
+
+// Ao abrir: sem resposta em poucos segundos (ou sem internet), segue direto para os jogos.
+function findUpdate() {
+  if (!state.settings.checkUpdates || Bridge.demo) return Promise.resolve(null);
+  const limit = new Promise(r => setTimeout(() => r(null), 6000));
+  const check = Bridge.call('checkUpdate').then(r => r.available && !r.tried ? r.latest : null).catch(() => null);
+  return Promise.race([check, limit]);
 }
 
 /* ---------- Central de controle ---------- */
@@ -770,13 +867,14 @@ async function start() {
   buildRow();
   render();
 
-  const splash = $('#splash');
-  const hide = () => { splash.classList.add('off'); setTimeout(() => splash.classList.add('gone'), 700); };
-  if (state.settings.bootAnimation) { Sound.play('boot'); setTimeout(hide, 2100); } else hide();
+  const found = findUpdate();
+  Bridge.on('update', showProgress);
+  const intro = state.settings.bootAnimation ? 2100 : 0;
+  if (intro) Sound.play('boot');
+  Promise.all([found, new Promise(r => setTimeout(r, intro))]).then(([latest]) => latest ? runUpdate(latest) : hideSplash());
 
   Bridge.on('games', d => refresh(d.games));
   Bridge.on('gameExited', d => { overlays.filter(o => o.root.classList.contains('launching')).forEach(closeOverlay); refresh(d.games); });
   Bridge.on('toast', d => toast(d.text));
   window.appReady = true;
-  if (state.settings.checkUpdates && !Bridge.demo) setTimeout(() => checkUpdate(false), 5000);
 }

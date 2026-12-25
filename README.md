@@ -6,7 +6,7 @@ Launcher de jogos em tela cheia, no estilo da tela inicial do PS5. Alt+Tab volta
 Dois cliques em **`Abrir Monolito.cmd`**.
 
 ## Cadastrar um jogo
-Jogos da Steam e da Epic aparecem sozinhos. Para os outros: último quadrado da fileira (Biblioteca) → **Cadastrar jogo** → escolher o `.exe` ou atalho. As capas são buscadas pelo nome; dá para escolher imagens suas também.
+Jogos da Steam e da Epic aparecem sozinhos. Para os outros: último quadrado da fileira (Biblioteca) → **Cadastrar jogo** → escolher o `.exe` ou atalho. As capas aparecem sozinhas quando o nome bate; se não, escolha o jogo nos resultados logo abaixo, ou use imagens suas.
 
 ## Capas
 No jogo, **Opções → Buscar capas na internet** mostra os resultados para você escolher. Sem chave, vêm da loja da Steam.
@@ -36,7 +36,7 @@ DualSense, DualShock 4 e Xbox são lidos direto pelo Windows e os ícones na tel
 Com o DualSense por Bluetooth o launcher liga o modo completo (necessário para o touchpad); se algum jogo antigo não reconhecer o controle depois disso, desligue e ligue o controle.
 
 ## Atualizar
-No launcher: **Configurações → Procurar atualização**. Ele baixa do GitHub, recompila e abre de novo.
+Ao abrir, o launcher procura versão nova; se houver, mostra a barra de progresso, atualiza e reabre. Dá para desligar em **Configurações → Atualizar sozinho ao abrir**, e procurar na hora em **Procurar atualização**. A versão portátil (zip) não se atualiza sozinha.
 
 ### Depois de mexer no código
 Depois de qualquer mudança no código, feche o launcher e rode:

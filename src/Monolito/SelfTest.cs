@@ -204,12 +204,27 @@ public sealed class SelfTest(MainForm form, string output)
         await Shot("09-cadastro");
         await Press("back");
 
+        // cadastro: digitar o nome já traz as capas
+        await Js("state.device = 'key'; openEditor(null)");
+        await Js("const n = overlays.at(-1).root.querySelector('input'); n.value = 'Portal 2'; n.oninput(); n.blur()");
+        Check("cadastro: o nome já traz as capas", await WaitFor("document.querySelector('.preview .cover')?.naturalWidth > 0 && document.querySelectorAll('.pick').length > 0", 25));
+        await Js("document.querySelector('.picks').scrollIntoView({ block: 'center' })");
+        await Shot("09b-cadastro-capas");
+        await Press("back");
+
         await Js("state.device = 'key'; openSearch()");
         await Js("const i = overlays.at(-1).root.querySelector('input'); i.value = 'zzzz'; i.oninput()");
         Check("busca sem resultado fica vazia", await True("!document.querySelector('.results .card')"));
         await Js("i.value = ''; i.oninput(); i.blur()");
         await Shot("10-busca");
         await Press("back");
+
+        // barra de atualização na abertura (só a tela, sem atualizar de verdade)
+        await Js("document.querySelector('#splash').classList.remove('gone', 'off'); showProgress({ percent: 62, text: 'Preparando a versão nova…' })");
+        await Shot("11-atualizando");
+        Check("atualização: barra aparece abaixo do nome", await True("document.querySelector('#upd.on') && document.querySelector('#upd').getBoundingClientRect().top > document.querySelector('.word').getBoundingClientRect().bottom"));
+        await Js("hideSplash()");
+        await Task.Delay(900);
     }
 
     private void Pads()
@@ -229,6 +244,17 @@ public sealed class SelfTest(MainForm form, string output)
         simple[0] = 0x01; simple[1] = simple[2] = 128; simple[5] = 0x82;
         Check("dualsense modo simples: triângulo e direita", Controllers.ParseSony(simple, true, true)?.Buttons == (1u << 3 | 1u << 15));
         Check("relatório desconhecido é ignorado", Controllers.ParseSony(new byte[78], true, true) == null);
+        var novo = Path.Combine(output, "troca-novo");
+        var velho = Path.Combine(output, "troca-velho");
+        Directory.CreateDirectory(Path.Combine(novo, "sub"));
+        Directory.CreateDirectory(velho);
+        File.WriteAllText(Path.Combine(novo, "a.dll"), "novo");
+        File.WriteAllText(Path.Combine(novo, "sub", "b.txt"), "extra");
+        File.WriteAllText(Path.Combine(velho, "a.dll"), "antigo");
+        Updater.Swap(novo, velho);
+        Updater.CleanOld(velho);
+        Check("atualização: troca os arquivos e limpa os antigos", File.ReadAllText(Path.Combine(velho, "a.dll")) == "novo"
+            && File.Exists(Path.Combine(velho, "sub", "b.txt")) && !Directory.Exists(novo) && Directory.GetFiles(velho, "*.velho").Length == 0);
         var steam = Art.ParseSteamSearch("""{"total":1,"items":[{"id":5,"name":"Dirt Town","tiny_image":"u"}]}""");
         Check("capas: lê a busca da Steam e só aceita nome parecido", Art.Best(steam, "dirt town")?.Id == "5" && Art.Best(steam, "Outro Jogo") == null);
         var sgdb = Art.ParseGridDbGames("""{"success":true,"data":[{"id":7,"name":"X"}]}""");

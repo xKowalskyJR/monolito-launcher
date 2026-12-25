@@ -227,7 +227,14 @@ public sealed class MainForm : Form
             case "searchArt":
                 RequireOnline();
                 var (items, warning) = await Art.ChoicesAsync(_store, Field("term"));
-                return new { items, warning };
+                var best = Art.Best(items, Field("term"));
+                return new { items, warning, best = best == null ? -1 : items.IndexOf(best) };
+            case "previewArt":
+                RequireOnline();
+                // capas de um jogo que ainda está sendo cadastrado
+                var draft = new Game { Id = "capa-" + Guid.NewGuid().ToString("n")[..8] };
+                var got = await Art.ApplyAsync(_store, draft, Field("source"), Field("choice"));
+                return new { found = got, cover = draft.Cover, hero = draft.Hero, logo = draft.Logo };
             case "applyArt":
                 var chosen = Target();
                 RequireOnline();
@@ -266,11 +273,15 @@ public sealed class MainForm : Form
                 Power(Field("action"));
                 return new { };
             case "checkUpdate":
+                if (_selfTest != null) return new { available = false, latest = CurrentVersion, tried = false };
                 var (available, latest) = await Updater.CheckAsync(CurrentVersion);
-                return new { available, latest };
+                // se essa versão já foi tentada e não pegou, não insiste sozinho a cada abertura
+                var tried = File.Exists(UpdateMark) && File.ReadAllText(UpdateMark) == latest;
+                return new { available, latest, tried };
             case "update":
-                Updater.Apply();
-                BeginInvoke(Close);
+                File.WriteAllText(UpdateMark, Field("latest"));
+                var program = await Updater.UpdateAsync((percent, text) => Send("update", new { percent, text }));
+                Restart(program);
                 return new { };
             case "exit":
                 BeginInvoke(Close);
@@ -278,6 +289,17 @@ public sealed class MainForm : Form
             default:
                 throw new InvalidOperationException("Comando desconhecido: " + type);
         }
+    }
+
+    private string UpdateMark => Path.Combine(_store.DataDir, "atualizacao.txt");
+
+    private void Restart(string program)
+    {
+        var start = new System.Diagnostics.ProcessStartInfo(program) { UseShellExecute = false };
+        foreach (var a in new[] { "--esperar", Environment.ProcessId.ToString(), "--data", _store.DataDir })
+            start.ArgumentList.Add(a);
+        System.Diagnostics.Process.Start(start)?.Dispose();
+        BeginInvoke(Close);
     }
 
     private void RequireOnline()
@@ -301,7 +323,18 @@ public sealed class MainForm : Form
         _web.Focus();
         if (!ok) return new { };
         if (kind == "image") return new { url = Art.Import(_store, dialog.FileName) };
-        return new { path = dialog.FileName, name = Path.GetFileNameWithoutExtension(dialog.FileName) };
+        return new { path = dialog.FileName, name = GameName(dialog.FileName) };
+    }
+
+    /// <summary>Nome que o próprio programa declara; se não servir, o nome do arquivo.</summary>
+    public static string GameName(string file)
+    {
+        var fromFile = Path.GetFileNameWithoutExtension(file);
+        if (!file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return fromFile;
+        var product = System.Diagnostics.FileVersionInfo.GetVersionInfo(file).ProductName?.Trim();
+        // nomes de motor ou do Windows não são o nome do jogo
+        string[] generic = ["unreal", "unity", "bootstrap", "microsoft", "launcher"];
+        return string.IsNullOrEmpty(product) || generic.Any(g => product.Contains(g, StringComparison.OrdinalIgnoreCase)) ? fromFile : product;
     }
 
     private void OnGameStarted()

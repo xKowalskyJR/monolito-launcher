@@ -1,5 +1,10 @@
 # Versões
 
+## v1.3.0
+- Ao abrir, procura versão nova e atualiza sozinho, com barra de progresso na tela de abertura.
+- A atualização não abre mais janelas do Windows.
+- No cadastro, o nome ou o programa escolhido já trazem capa, fundo e logo.
+
 ## v1.2.0
 - Só jogos: a aba Mídia saiu.
 - Tela de perfil: foto, nome, frase, cor e estatísticas.

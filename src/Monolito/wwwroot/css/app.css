@@ -141,6 +141,26 @@ input.field.searchbar{position:absolute;left:100px;top:122px;width:800px}
 .art .card .pic img{object-fit:contain}
 .card em{display:block;font-style:normal;font-size:12px;opacity:.5}
 
+/* ---------- Atualização na abertura ---------- */
+#upd{position:absolute;left:50%;top:calc(50% + 6vw);width:min(420px,60vw);transform:translateX(-50%);text-align:center;opacity:0;transition:opacity .35s}
+#upd.on{opacity:1}
+#upd .bar{height:5px;border-radius:3px;background:#ffffff22;overflow:hidden}
+#upd i{display:block;height:100%;width:0;border-radius:3px;background:linear-gradient(90deg,#2a68e8,#8fc0ff);transition:width .4s linear}
+#upd p{margin-top:14px;font-size:15px;opacity:.7}
+
+/* ---------- Capas no cadastro ---------- */
+.hint{font-size:15px;opacity:.75;margin:0 4px}
+.preview{display:flex;gap:12px;flex:none}
+.preview:empty{display:none}
+.preview img{height:108px;border-radius:10px;background:#ffffff10;object-fit:cover}
+.preview .cover{width:108px}.preview .hero{width:232px}.preview .logo{width:160px;object-fit:contain;padding:8px}
+.picks{display:flex;gap:10px;flex:none}
+.picks:empty{display:none}
+.pick{width:152px;padding:6px;border-radius:10px;background:#ffffff10;text-align:left;transition:transform .15s var(--ease),background .15s}
+.pick img{width:100%;height:58px;object-fit:contain;display:block}
+.pick small{display:block;font-size:12px;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pick.focus{background:#fff;color:#10131b;transform:scale(1.06)}
+
 /* ---------- Movimento ---------- */
 .tile img,.card .pic img{transition:scale .45s var(--ease)}
 .card .pic{transition:box-shadow .2s}

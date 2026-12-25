@@ -33,7 +33,7 @@ const Bridge = (() => {
     }
     if (type === 'deleteGame') { demo.games = demo.games.filter(g => g.id !== data.id); return { games: demo.games }; }
     if (type === 'rescan') return { games: demo.games, added: 0 };
-    if (type === 'searchArt') return { items: [] };
+    if (type === 'searchArt') return { items: [], best: -1 };
     return {};
   }
 
