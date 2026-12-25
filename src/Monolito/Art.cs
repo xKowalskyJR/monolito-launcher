@@ -176,7 +176,7 @@ public static class Art
     {
         var term = CleanTerm(title).Replace("/", " ");
         if (term.Length == 0) return [];
-        return ParsePsnSearch(await Http.GetStringAsync(Psn + "tumbler/BR/pt/999/" + Uri.EscapeDataString(term) + "?suggested_size=15&mode=game"));
+        return ParsePsnSearch(await Http.GetStringAsync(Psn + "tumbler/BR/pt/999/" + Uri.EscapeDataString(term) + "?suggested_size=30&mode=game"), term);
     }
 
     // tipo 10 é a arte quadrada do console; 12 e 13 são as artes de fundo
@@ -195,8 +195,8 @@ public static class Art
         return (Image(doc.RootElement, 10), Image(doc.RootElement, 12, 13));
     }
 
-    /// <summary>Só o que tem arte quadrada; um por nome, preferindo o jogo completo de PS5.</summary>
-    public static List<ArtChoice> ParsePsnSearch(string json)
+    /// <summary>Só o que tem arte quadrada; um por nome. Primeiro quem tem o nome buscado, depois o jogo completo de PS5.</summary>
+    public static List<ArtChoice> ParsePsnSearch(string json, string term = "")
     {
         using var doc = JsonDocument.Parse(json);
         if (!doc.RootElement.TryGetProperty("links", out var links)) return [];
@@ -205,11 +205,20 @@ public static class Art
 
         return links.EnumerateArray()
             .Where(e => Image(e, 10) != null)
-            .OrderByDescending(e => Text(e, "game_contentType") == "Jogo completo")
+            .OrderByDescending(e => Relevance(Text(e, "name"), term))
+            .ThenByDescending(e => Text(e, "game_contentType") == "Jogo completo")
             .ThenByDescending(Ps5)
             .Select(e => new ArtChoice("psn", Text(e, "id"), Text(e, "name"), Image(e, 10) + "?w=240"))
             .DistinctBy(c => Normalize(c.Name))
             .ToList();
+    }
+
+    // a loja nem sempre traz o nome exato primeiro (o GTA VI vinha em 16º): 2 = igual, 1 = começa igual
+    private static int Relevance(string name, string term)
+    {
+        var wanted = Normalize(CleanTerm(term));
+        var found = Normalize(CleanTerm(name));
+        return wanted.Length == 0 ? 0 : found == wanted ? 2 : found.StartsWith(wanted, StringComparison.Ordinal) ? 1 : 0;
     }
 
     /// <summary>Tira do nome o que atrapalha a busca: ™, versão do executável, abreviações.</summary>

@@ -1,5 +1,8 @@
 # Versões
 
+## v1.5.1
+- A busca na PlayStation Store mostra primeiro o jogo com o nome digitado (o GTA VI não aparecia).
+
 ## v1.5.0
 - A versão portátil também se atualiza sozinha: baixa o zip da última release, confere e reinicia.
 - Barra de progresso mostra quanto já baixou, e um aviso confirma a versão nova.

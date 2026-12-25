@@ -85,7 +85,7 @@ public sealed class SelfTest(MainForm form, string output)
             Units();
             await UpdateChecks();
             await Interface();
-            Pads();
+            await Pads();
             await Controller();
             await Smoothness();
             await Launching();
@@ -236,7 +236,7 @@ public sealed class SelfTest(MainForm form, string output)
         await Task.Delay(900);
     }
 
-    private void Pads()
+    private async Task Pads()
     {
         // DualSense por Bluetooth: cima+xis, analógico para a direita, um dedo no touchpad
         var r = new byte[78];
@@ -266,6 +266,10 @@ public sealed class SelfTest(MainForm form, string output)
             && File.Exists(Path.Combine(velho, "sub", "b.txt")) && !Directory.Exists(novo) && Directory.GetFiles(velho, "*.velho").Length == 0);
         var psn = Art.ParsePsnSearch("""{"links":[{"id":"A-1","name":"Jogo™","game_contentType":"Jogo completo","playable_platform":["PS4™"],"images":[{"type":10,"url":"q4"}]},{"id":"A-2","name":"Jogo","game_contentType":"Jogo completo","playable_platform":["PS5"],"images":[{"type":10,"url":"q5"}]},{"id":"B","name":"Sem arte","images":[{"type":1,"url":"x"}]}]}""");
         Check("capas: PlayStation prefere PS5, sem repetir e sem item sem arte", psn is [{ Id: "A-2", Thumb: "q5?w=240" }]);
+        var buried = Art.ParsePsnSearch("""{"links":[{"id":"V","name":"Saga V","game_contentType":"Jogo completo","images":[{"type":10,"url":"a"}]},{"id":"VI","name":"Saga VI","game_contentType":"Conjunto","images":[{"type":10,"url":"b"}]}]}""", "saga vi");
+        Check("capas: o nome buscado vem primeiro, mesmo sendo conjunto", buried is [{ Id: "VI" }, { Id: "V" }] && Art.Best(buried, "saga vi")?.Id == "VI");
+        var live = (await Art.ChoicesAsync(new Store(Path.Combine(output, "loja")), "Grand Theft Auto VI")).Items;
+        Check("capas: acha o GTA VI na PlayStation", live.FirstOrDefault() is { Source: "psn" } top && Art.Normalize(top.Name) == "grandtheftautovi");
         Check("capas: limpa o nome antes de buscar", Art.CleanTerm("GTA V™ (x64)") == "Grand Theft Auto V" && Art.Normalize("Ragnarök™") == "ragnarok");
         var steam = Art.ParseSteamSearch("""{"total":1,"items":[{"id":5,"name":"Dirt Town","tiny_image":"u"}]}""");
         Check("capas: lê a busca da Steam e só aceita nome parecido", Art.Best(steam, "dirt town")?.Id == "5" && Art.Best(steam, "Outro Jogo") == null);
