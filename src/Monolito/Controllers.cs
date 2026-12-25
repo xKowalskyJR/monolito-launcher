@@ -1,0 +1,298 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+
+namespace Monolito;
+
+/// <summary>Estado no mesmo formato do "controle padrão": bit N = botão N.</summary>
+public sealed record PadState(uint Buttons, double X, double Y, int? TouchX, int? TouchY)
+{
+    public static readonly PadState Empty = new(0, 0, 0, null, null);
+    public bool Active => Buttons != 0 || Math.Abs(X) > .5 || Math.Abs(Y) > .5 || TouchX != null;
+}
+
+public sealed record PadDevice(string Key, string Kind, string Name); // Kind: ps | xbox
+
+public sealed record PadSnapshot(string Kind, int[] Buttons, double[] Axes, int[]? Touch, PadDevice[] Pads);
+
+/// <summary>
+/// Lê os controles direto do Windows: DualSense/DualShock por HID (com o touchpad)
+/// e controles Xbox/compatíveis por XInput. Não depende do navegador nem do foco dele.
+/// </summary>
+public sealed class Controllers : IDisposable
+{
+    private readonly Dictionary<string, (PadDevice Device, PadState State, SafeFileHandle? Handle)> _pads = [];
+    private readonly object _lock = new();
+    private string _kind = "ps";
+    private volatile bool _stop;
+    public int Reports, Understood, LastReportId; // diagnóstico (--controle)
+
+    public event Action<PadSnapshot>? Changed;
+
+    public void Start()
+    {
+        new Thread(ScanSony) { IsBackground = true, Name = "controles-hid" }.Start();
+        new Thread(PollXInput) { IsBackground = true, Name = "controles-xinput" }.Start();
+    }
+
+    public PadSnapshot Snapshot()
+    {
+        lock (_lock)
+        {
+            uint buttons = 0;
+            double x = 0, y = 0;
+            int[]? touch = null;
+            foreach (var (_, state, _) in _pads.Values)
+            {
+                buttons |= state.Buttons;
+                if (Math.Abs(state.X) > Math.Abs(x)) x = state.X;
+                if (Math.Abs(state.Y) > Math.Abs(y)) y = state.Y;
+                if (state.TouchX is { } tx && state.TouchY is { } ty) touch ??= [tx, ty];
+            }
+            return new PadSnapshot(_kind, Enumerable.Range(0, 18).Where(i => (buttons & (1u << i)) != 0).ToArray(),
+                [x, y], touch, _pads.Values.Select(p => p.Device).ToArray());
+        }
+    }
+
+    private void Update(PadDevice device, PadState state, SafeFileHandle? handle = null)
+    {
+        lock (_lock)
+        {
+            var known = _pads.TryGetValue(device.Key, out var old);
+            if (known && old.State == state) return;
+            _pads[device.Key] = (device, state, handle ?? old.Handle);
+            // os ícones seguem o controle que está sendo usado (ou acabou de conectar)
+            if (state.Active || !known) _kind = device.Kind;
+        }
+        Changed?.Invoke(Snapshot());
+    }
+
+    private void Remove(string key)
+    {
+        lock (_lock)
+        {
+            if (!_pads.Remove(key)) return;
+            if (_pads.Count > 0) _kind = _pads.Values.First().Device.Kind;
+        }
+        Changed?.Invoke(Snapshot());
+    }
+
+    // ---------- Sony (HID) ----------
+    private const int Sony = 0x054C;
+    private static readonly Dictionary<int, string> SonyNames = new()
+    {
+        [0x0CE6] = "DualSense", [0x0DF2] = "DualSense Edge", [0x05C4] = "DualShock 4", [0x09CC] = "DualShock 4",
+    };
+
+    private void ScanSony()
+    {
+        var open = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (!_stop)
+        {
+            foreach (var path in Hid.Paths())
+            {
+                lock (open) if (open.Contains(path)) continue;
+                // o id já vem no caminho; evita abrir teclado, mouse etc.
+                if (!path.Contains("054c", StringComparison.OrdinalIgnoreCase)) continue;
+                var handle = Hid.Open(path);
+                if (handle.IsInvalid) continue;
+                var attributes = new Hid.Attributes { Size = Marshal.SizeOf<Hid.Attributes>() };
+                if (!Hid.HidD_GetAttributes(handle, ref attributes) || attributes.VendorId != Sony
+                    || !SonyNames.TryGetValue(attributes.ProductId, out var name))
+                {
+                    handle.Dispose();
+                    continue;
+                }
+                lock (open) open.Add(path);
+                var bluetooth = path.Contains("00001124", StringComparison.OrdinalIgnoreCase);
+                var dualSense = attributes.ProductId is 0x0CE6 or 0x0DF2;
+                new Thread(() =>
+                {
+                    ReadSony(path, handle, new PadDevice(path, "ps", name), dualSense, bluetooth);
+                    lock (open) open.Remove(path);
+                }) { IsBackground = true, Name = "controle-" + name }.Start();
+            }
+            Thread.Sleep(2000);
+        }
+    }
+
+    private void ReadSony(string path, SafeFileHandle handle, PadDevice device, bool dualSense, bool bluetooth)
+    {
+        try
+        {
+            using var stream = new FileStream(handle, FileAccess.Read, 1);
+            if (bluetooth)
+            {
+                // pedir este relatório faz o controle mandar os dados completos (com touchpad)
+                var feature = new byte[dualSense ? 64 : 64];
+                feature[0] = (byte)(dualSense ? 0x05 : 0x02);
+                Hid.HidD_GetFeature(handle, feature, feature.Length);
+            }
+            Update(device, PadState.Empty, handle);
+            var report = new byte[1024];
+            while (!_stop)
+            {
+                var read = stream.Read(report, 0, report.Length);
+                if (read <= 0) break;
+                Reports++;
+                LastReportId = report[0];
+                if (ParseSony(report.AsSpan(0, read), dualSense, bluetooth) is not { } state) continue;
+                Understood++;
+                Update(device, state);
+            }
+        }
+        catch (Exception e) when (e is IOException or ObjectDisposedException or UnauthorizedAccessException or ArgumentException or Win32Exception)
+        {
+            // controle desligado ou desconectado
+        }
+        finally
+        {
+            Remove(path);
+        }
+    }
+
+    public static PadState? ParseSony(ReadOnlySpan<byte> r, bool dualSense, bool bluetooth)
+    {
+        if (r.Length < 10) return null;
+        int sticks, buttons, touch = -1;
+        if (dualSense)
+        {
+            if (r[0] == 0x31 && r.Length >= 40) { sticks = 2; buttons = 9; touch = 34; }
+            else if (r[0] == 0x01 && bluetooth) { sticks = 1; buttons = 5; }          // modo simples
+            else if (r[0] == 0x01 && r.Length >= 40) { sticks = 1; buttons = 8; touch = 33; }
+            else return null;
+        }
+        else
+        {
+            if (r[0] == 0x11 && r.Length >= 42) { sticks = 3; buttons = 7; touch = 37; }
+            else if (r[0] == 0x01) { sticks = 1; buttons = 5; if (!bluetooth && r.Length >= 40) touch = 35; }
+            else return null;
+        }
+
+        uint mask = 0;
+        void Set(bool on, int button) { if (on) mask |= 1u << button; }
+        var b0 = r[buttons];
+        var b1 = r[buttons + 1];
+        var b2 = r[buttons + 2];
+        var hat = b0 & 0x0F;
+        Set(hat is 7 or 0 or 1, 12);
+        Set(hat is 3 or 4 or 5, 13);
+        Set(hat is 5 or 6 or 7, 14);
+        Set(hat is 1 or 2 or 3, 15);
+        Set((b0 & 0x10) != 0, 2);   // quadrado
+        Set((b0 & 0x20) != 0, 0);   // xis
+        Set((b0 & 0x40) != 0, 1);   // bolinha
+        Set((b0 & 0x80) != 0, 3);   // triângulo
+        Set((b1 & 0x01) != 0, 4);
+        Set((b1 & 0x02) != 0, 5);
+        Set((b1 & 0x10) != 0, 8);   // create/share
+        Set((b1 & 0x20) != 0, 9);   // options
+        Set((b2 & 0x01) != 0, 16);  // PS
+        Set((b2 & 0x02) != 0, 17);  // clique do touchpad
+
+        int? tx = null, ty = null;
+        if (touch >= 0 && (r[touch] & 0x80) == 0)
+        {
+            // arredonda para não mandar mensagem a cada tremida do dedo
+            tx = (r[touch + 1] | (r[touch + 2] & 0x0F) << 8) / 16 * 16;
+            ty = ((r[touch + 2] >> 4) | r[touch + 3] << 4) / 16 * 16;
+        }
+        return new PadState(mask, Axis((r[sticks] - 127.5) / 127.5), Axis((r[sticks + 1] - 127.5) / 127.5), tx, ty);
+    }
+
+    // zona morta e passos de 0.1
+    private static double Axis(double v) => Math.Abs(v) < .25 ? 0 : Math.Round(Math.Clamp(v, -1, 1), 1);
+
+    // ---------- Xbox e compatíveis (XInput) ----------
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Gamepad { public ushort Buttons; public byte LeftTrigger, RightTrigger; public short LX, LY, RX, RY; }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct XState { public uint Packet; public Gamepad Pad; }
+
+    // ordinal 100 = igual ao GetState, mas inclui o botão Guide
+    [DllImport("xinput1_4.dll", EntryPoint = "#100")] private static extern int XInputGetStateEx(int index, out XState state);
+
+    private static readonly (ushort Mask, int Button)[] XMap =
+    [
+        (0x0001, 12), (0x0002, 13), (0x0004, 14), (0x0008, 15), (0x0010, 9), (0x0020, 8), (0x0100, 4),
+        (0x0200, 5), (0x0400, 16), (0x1000, 0), (0x2000, 1), (0x4000, 2), (0x8000, 3),
+    ];
+
+    private void PollXInput()
+    {
+        var connected = new bool[4];
+        for (var tick = 0; !_stop; tick++)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                // perguntar por controle ausente é lento: só de vez em quando
+                if (!connected[i] && tick % 120 != 0) continue;
+                XState state;
+                try { connected[i] = XInputGetStateEx(i, out state) == 0; }
+                catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return; }
+                var key = "xinput-" + i;
+                if (!connected[i]) { Remove(key); continue; }
+                uint mask = 0;
+                foreach (var (bit, button) in XMap)
+                    if ((state.Pad.Buttons & bit) != 0) mask |= 1u << button;
+                Update(new PadDevice(key, "xbox", "Controle Xbox"),
+                    new PadState(mask, Axis(state.Pad.LX / 32767.0), Axis(-state.Pad.LY / 32767.0), null, null));
+            }
+            Thread.Sleep(8);
+        }
+    }
+
+    public void Dispose()
+    {
+        _stop = true;
+        lock (_lock)
+            foreach (var pad in _pads.Values) pad.Handle?.Dispose();
+    }
+
+    private static class Hid
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        public struct Attributes { public int Size; public ushort VendorId, ProductId, Version; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct InterfaceData { public int Size; public Guid Class; public int Flags; public IntPtr Reserved; }
+
+        [DllImport("hid.dll")] private static extern void HidD_GetHidGuid(out Guid guid);
+        [DllImport("hid.dll")] public static extern bool HidD_GetAttributes(SafeFileHandle device, ref Attributes attributes);
+        [DllImport("hid.dll")] public static extern bool HidD_GetFeature(SafeFileHandle device, byte[] report, int length);
+        [DllImport("setupapi.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SetupDiGetClassDevs(ref Guid guid, IntPtr enumerator, IntPtr parent, int flags);
+        [DllImport("setupapi.dll")] private static extern bool SetupDiEnumDeviceInterfaces(IntPtr set, IntPtr info, ref Guid guid, int index, ref InterfaceData data);
+        [DllImport("setupapi.dll", CharSet = CharSet.Unicode)] private static extern bool SetupDiGetDeviceInterfaceDetail(IntPtr set, ref InterfaceData data, IntPtr detail, int size, out int required, IntPtr info);
+        [DllImport("setupapi.dll")] private static extern bool SetupDiDestroyDeviceInfoList(IntPtr set);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern SafeFileHandle CreateFile(string name, uint access, int share, IntPtr security, int disposition, int flags, IntPtr template);
+
+        public static SafeFileHandle Open(string path) =>
+            CreateFile(path, 0xC0000000 /* leitura e escrita */, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+
+        public static List<string> Paths()
+        {
+            var paths = new List<string>();
+            HidD_GetHidGuid(out var guid);
+            var set = SetupDiGetClassDevs(ref guid, IntPtr.Zero, IntPtr.Zero, 0x12 /* presentes, por interface */);
+            if (set == new IntPtr(-1)) return paths;
+            try
+            {
+                var data = new InterfaceData { Size = Marshal.SizeOf<InterfaceData>() };
+                for (var i = 0; SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref guid, i, ref data); i++)
+                {
+                    SetupDiGetDeviceInterfaceDetail(set, ref data, IntPtr.Zero, 0, out var size, IntPtr.Zero);
+                    if (size <= 0) continue;
+                    var buffer = Marshal.AllocHGlobal(size);
+                    try
+                    {
+                        Marshal.WriteInt32(buffer, IntPtr.Size == 8 ? 8 : 6);
+                        if (SetupDiGetDeviceInterfaceDetail(set, ref data, buffer, size, out _, IntPtr.Zero))
+                            paths.Add(Marshal.PtrToStringUni(buffer + 4)!);
+                    }
+                    finally { Marshal.FreeHGlobal(buffer); }
+                }
+            }
+            finally { SetupDiDestroyDeviceInfoList(set); }
+            return paths;
+        }
+    }
+}

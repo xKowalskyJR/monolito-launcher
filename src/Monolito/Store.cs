@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Aurora;
+namespace Monolito;
 
 public sealed class Game
 {
@@ -33,6 +33,7 @@ public sealed class Settings
     public bool ReturnOnExit { get; set; } = true;
     public bool Autostart { get; set; }
     public bool OnlineArt { get; set; } = true;
+    public bool CheckUpdates { get; set; } = true;
 }
 
 public sealed class Store

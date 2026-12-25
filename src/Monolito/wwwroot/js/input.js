@@ -43,24 +43,63 @@
     command((e.deltaY || e.deltaX) > 0 ? 'right' : 'left');
   }, { passive: true });
 
-  const buttons = { 0: 'ok', 1: 'back', 2: 'search', 3: 'options', 4: 'prevTab', 5: 'nextTab', 9: 'options', 12: 'up', 13: 'down', 14: 'left', 15: 'right', 16: 'control', 8: 'control' };
+  const buttons = { 17: 'ok', 0: 'ok', 1: 'back', 2: 'search', 3: 'options', 4: 'prevTab', 5: 'nextTab', 9: 'options', 12: 'up', 13: 'down', 14: 'left', 15: 'right', 16: 'control', 8: 'control' };
   const directions = ['up', 'down', 'left', 'right'];
   const held = new Map(); // comando -> próximo instante de repetição
   let armed = false;      // só aceita depois que todos os botões foram soltos
   let hostActive = true;  // o app avisa quando a janela perde o foco
 
-  function poll(now) {
-    requestAnimationFrame(poll);
-    if (!hostActive || !document.hasFocus()) { held.clear(); armed = false; return; }
-    const down = new Map();
+  // No app, quem lê o controle é o Windows (mensagens 'pad'); no navegador, a API de gamepad.
+  const idle = () => ({ kind: 'ps', buttons: [], axes: [0, 0], touch: null });
+  let native = idle();
+  const latched = new Set(); // toque rápido entre dois quadros não se perde
+  let swipe = null;
+  const known = new Set();
+
+  function onPad(s) {
+    native = s;
+    s.buttons.forEach(b => latched.add(b));
+    for (const p of s.pads) if (!known.has(p.key)) { known.add(p.key); device(p.kind); toast(p.name + ' conectado'); }
+    for (const key of [...known]) if (!s.pads.some(p => p.key === key)) known.delete(key);
+    if (s.buttons.length || s.touch) device(s.kind);
+    // touchpad: deslizar o dedo anda pelos itens
+    if (!s.touch) { swipe = null; return; }
+    const [x, y] = s.touch;
+    if (!swipe) { swipe = { x, y }; return; }
+    const dx = x - swipe.x, dy = y - swipe.y;
+    let cmd;
+    if (Math.abs(dx) >= 230 && Math.abs(dx) > Math.abs(dy)) cmd = dx > 0 ? 'right' : 'left';
+    else if (Math.abs(dy) >= 220) cmd = dy > 0 ? 'down' : 'up';
+    if (!cmd) return;
+    swipe = { x, y };
+    if (hostActive && $('#splash').classList.contains('gone')) command(cmd);
+  }
+
+  function read(down) {
+    if (!Bridge.demo) {
+      for (const b of [...native.buttons, ...latched]) if (buttons[b]) down.set(buttons[b], native.kind);
+      latched.clear();
+      stick(down, native.axes, native.kind);
+      return;
+    }
     for (const pad of navigator.getGamepads()) {
-      if (!pad) continue;
+      if (!pad || pad.mapping !== 'standard') continue; // volante e pedais ficam de fora
       const kind = /054c|dualsense|dualshock|wireless controller/i.test(pad.id) ? 'ps' : 'xbox';
       pad.buttons.forEach((b, i) => { if (b.pressed && buttons[i]) down.set(buttons[i], kind); });
-      const [x = 0, y = 0] = pad.axes;
-      if (Math.abs(x) > .55 && Math.abs(x) >= Math.abs(y)) down.set(x < 0 ? 'left' : 'right', kind);
-      else if (Math.abs(y) > .55) down.set(y < 0 ? 'up' : 'down', kind);
+      stick(down, pad.axes, kind);
     }
+  }
+
+  function stick(down, [x = 0, y = 0], kind) {
+    if (Math.abs(x) > .55 && Math.abs(x) >= Math.abs(y)) down.set(x < 0 ? 'left' : 'right', kind);
+    else if (Math.abs(y) > .55) down.set(y < 0 ? 'up' : 'down', kind);
+  }
+
+  function poll(now) {
+    requestAnimationFrame(poll);
+    if (!hostActive || (Bridge.demo && !document.hasFocus())) { held.clear(); latched.clear(); armed = false; return; }
+    const down = new Map();
+    read(down);
     if (!armed) { armed = down.size === 0; return; }
     for (const cmd of held.keys()) if (!down.has(cmd)) held.delete(cmd);
     for (const [cmd, kind] of down) {
@@ -76,6 +115,7 @@
 
   addEventListener('blur', () => Sound.active(false));
   addEventListener('focus', () => Sound.active(true));
-  Bridge.on('active', d => { hostActive = d.on; Sound.active(d.on); });
+  Bridge.on('active', d => { hostActive = d.on; if (!d.on) { native = idle(); swipe = null; } Sound.active(d.on); });
+  Bridge.on('pad', onPad);
   start();
 })();

@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Win32;
 
-namespace Aurora;
+namespace Monolito;
 
 /// <summary>Leitor do formato de texto da Valve (.vdf / .acf).</summary>
 public static class Vdf

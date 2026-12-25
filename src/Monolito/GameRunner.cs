@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace Aurora;
+namespace Monolito;
 
 /// <summary>Abre o jogo e acompanha quando começa e termina.</summary>
 public sealed class GameRunner

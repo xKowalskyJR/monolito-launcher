@@ -434,7 +434,7 @@ function openKeyboard(label, initial, done, onType) {
     row.append(focusable(ov, k, () => { Sound.play('move'); fn(); show(); }));
     return k;
   };
-  for (const line of ['1234567890', 'qwertyuiop', "asdfghjklç", "zxcvbnm-:'"]) {
+  for (const line of ['1234567890', 'qwertyuiop', "asdfghjklç", "zxcvbnm-:'./"]) {
     const row = el('div', 'keys');
     for (const ch of line) {
       const k = key(row, ch, () => { text += upper ? ch.toUpperCase() : ch; upper = false; });
@@ -512,6 +512,8 @@ function openSettings() {
   toggle('Voltar quando o jogo fechar', 'returnOnExit');
   toggle('Abrir junto com o Windows', 'autostart');
   toggle('Buscar capas na internet', 'onlineArt');
+  toggle('Avisar quando houver atualização', 'checkUpdates');
+  item(ov, panel, 'Procurar atualização', '', () => checkUpdate(true));
   item(ov, panel, 'Procurar jogos da Steam e Epic agora', '', async () => {
     toast('Procurando…');
     const r = await Bridge.call('rescan');
@@ -520,6 +522,20 @@ function openSettings() {
   });
   item(ov, panel, 'Versão', state.version, () => {});
   setFocus(ov, name, true);
+}
+
+/* ---------- Atualização ---------- */
+async function checkUpdate(asked) {
+  if (asked) toast('Procurando atualização…');
+  try {
+    const r = await Bridge.call('checkUpdate');
+    if (!r.available) { if (asked) toast('Você já está na versão mais nova'); return; }
+    if (!asked) return toast(`Versão ${r.latest} disponível: atualize em Configurações`);
+    confirmBox(`Atualizar para a versão ${r.latest}? O launcher fecha e abre de novo sozinho.`, 'Atualizar',
+      () => Bridge.call('update').catch(e => toast(e.message)));
+  } catch (e) {
+    if (asked) toast(e.message);
+  }
 }
 
 /* ---------- Central de controle ---------- */
@@ -597,9 +613,16 @@ function command(cmd) {
   render();
 }
 
+// símbolos desenhados nas cores de cada controle
+const psGlyph = (color, path) => `<svg viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.4">${path}</svg>`;
 function renderHints() {
   const glyph = {
-    ps: { ok: '✕', back: '○', search: '□', options: '△' },
+    ps: {
+      ok: psGlyph('#7cb2ff', '<path d="M6 6l12 12M18 6L6 18"/>'),
+      back: psGlyph('#ff6b81', '<circle cx="12" cy="12" r="7"/>'),
+      search: psGlyph('#ff9be0', '<path d="M6 6h12v12H6z"/>'),
+      options: psGlyph('#4fe0b0', '<path d="M12 5l8 13.5H4z"/>')
+    },
     xbox: { ok: 'A', back: 'B', search: 'X', options: 'Y' },
     key: { ok: 'Enter', back: 'Esc', search: 'F', options: 'O' }
   }[state.device];
@@ -608,7 +631,9 @@ function renderHints() {
   const list = overlays.length ? overlays.at(-1).hints || [] : [['options', 'Opções'], ['search', 'Buscar']];
   for (const [key, label] of list) {
     const d = el('div');
-    d.append(el('b', '', glyph[key]), el('span', '', label));
+    const b = el('b', state.device);
+    if (state.device === 'ps') b.innerHTML = glyph[key]; else b.textContent = glyph[key];
+    d.append(b, el('span', '', label));
     box.append(d);
   }
 }
@@ -654,4 +679,5 @@ async function start() {
   Bridge.on('gameExited', d => { overlays.filter(o => o.root.classList.contains('launching')).forEach(closeOverlay); refresh(d.games); });
   Bridge.on('toast', d => toast(d.text));
   window.appReady = true;
+  if (state.settings.checkUpdates && !Bridge.demo) setTimeout(() => checkUpdate(false), 5000);
 }

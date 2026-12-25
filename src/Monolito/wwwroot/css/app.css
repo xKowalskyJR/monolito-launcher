@@ -116,6 +116,8 @@ input.field.focus,input.field:focus{border-color:#fff;background:#ffffff26}
 #hints{position:absolute;right:60px;bottom:30px;display:flex;gap:28px;font-size:15px;opacity:.8}
 #hints div{display:flex;align-items:center;gap:8px}
 #hints b{display:inline-grid;place-items:center;min-width:24px;height:24px;border-radius:12px;border:1.5px solid #fff;font-size:12px;padding:0 6px}
+#hints b.ps{width:30px;height:30px;border-radius:50%;border-color:#ffffff55;background:#10131bcc;padding:0}
+#hints b svg{width:17px;height:17px}
 #toast{position:absolute;left:50%;top:40px;transform:translate(-50%,-140px);background:#fff;color:#10131b;border-radius:30px;padding:12px 28px;font-size:18px;transition:transform .3s var(--ease);white-space:nowrap;z-index:9}
 #toast.on{transform:translate(-50%,0)}
 

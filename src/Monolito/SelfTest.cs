@@ -2,9 +2,9 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Web.WebView2.Core;
 
-namespace Aurora;
+namespace Monolito;
 
-/// <summary>Aurora.exe --selftest pasta: testa o programa real, tira capturas e escreve report.txt.</summary>
+/// <summary>Monolito.exe --selftest pasta: testa o programa real, tira capturas e escreve report.txt.</summary>
 public sealed class SelfTest(MainForm form, string output)
 {
     private readonly StringBuilder _report = new();
@@ -78,6 +78,7 @@ public sealed class SelfTest(MainForm form, string output)
         {
             Units();
             await Interface();
+            Pads();
             await Controller();
             await Smoothness();
             await Launching();
@@ -130,6 +131,8 @@ public sealed class SelfTest(MainForm form, string output)
     private async Task Interface()
     {
         Check("tela carregou", await WaitFor("window.appReady"));
+        // quem estiver usando o PC não atrapalha o teste
+        await Js("for (const t of ['keydown','mousemove','mousedown','click','wheel']) addEventListener(t, e => { if (e.isTrusted) { e.stopImmediatePropagation(); e.preventDefault(); } }, true); document.body.style.pointerEvents = 'none'");
         Check("abertura animada some", await WaitFor("document.querySelector('#splash').classList.contains('gone')"));
         // espera as capas que vêm da internet
         await Task.Delay(6000);
@@ -191,32 +194,67 @@ public sealed class SelfTest(MainForm form, string output)
         await Press("back");
     }
 
-    // controle simulado: passa pelo mesmo código que lê o controle de verdade
+    private void Pads()
+    {
+        // DualSense por Bluetooth: cima+xis, analógico para a direita, um dedo no touchpad
+        var r = new byte[78];
+        r[0] = 0x31; r[2] = 255; r[3] = 128; r[9] = 0x20; r[10] = 0x20; r[11] = 0x01;
+        r[34] = 0x00; r[35] = 0x40; r[36] = 0x06; r[37] = 0x20;
+        var s = Controllers.ParseSony(r, dualSense: true, bluetooth: true);
+        Check("dualsense bluetooth: botões e analógico", s is { X: 1, Y: 0 } && s.Buttons == (1u << 0 | 1u << 12 | 1u << 9 | 1u << 16));
+        Check("dualsense bluetooth: touchpad", s is { TouchX: 1600, TouchY: 512 });
+        var usb = new byte[64];
+        usb[0] = 0x01; usb[1] = usb[2] = 128; usb[8] = 0x48; usb[10] = 0x02; usb[33] = 0x80;
+        var u = Controllers.ParseSony(usb, true, false);
+        Check("dualsense cabo: bolinha e clique do touchpad, sem dedo", u is { TouchX: null } && u.Buttons == (1u << 1 | 1u << 17));
+        var simple = new byte[78];
+        simple[0] = 0x01; simple[1] = simple[2] = 128; simple[5] = 0x82;
+        Check("dualsense modo simples: triângulo e direita", Controllers.ParseSony(simple, true, true)?.Buttons == (1u << 3 | 1u << 15));
+        Check("relatório desconhecido é ignorado", Controllers.ParseSony(new byte[78], true, true) == null);
+        Check("atualização: escolhe a maior versão", Updater.Latest(["abc\trefs/tags/v1.2.0", "def\trefs/tags/v1.10.0", "x\trefs/tags/teste"]) == new Version(1, 10, 0));
+    }
+
+    private Task Pad(int[] buttons, double x = 0, int[]? touch = null)
+    {
+        form.SendPad(new PadSnapshot("ps", buttons, [x, 0], touch, [new PadDevice("t", "ps", "DualSense")]));
+        return Task.Delay(120);
+    }
+
+    private async Task Tap(int button)
+    {
+        await Pad([button]);
+        await Pad([]);
+    }
+
+    // controle simulado: entra pelo mesmo caminho das mensagens do controle de verdade
     private async Task Controller()
     {
         await Js("overlays.length && closeAll(); state.tab = 'game'; state.zone = 'row'; state.index = 1; buildRow(); render()");
-        await Js("""
-            window.fake = { id: 'DualSense Wireless Controller (Vendor: 054c)', buttons: Array.from({length: 17}, () => ({pressed: false})), axes: [0, 0] };
-            navigator.getGamepads = () => [window.fake];
-            document.hasFocus = () => true;
-            window.tap = async i => { fake.buttons[i].pressed = true; await new Promise(r => setTimeout(r, 120)); fake.buttons[i].pressed = false; await new Promise(r => setTimeout(r, 120)); };
-            """);
-        await Task.Delay(300);
-        await Js("tap(15)");
-        Check("controle: direcional anda na fileira", await WaitFor("state.index === 2 && state.device === 'ps'", 3));
-        await Js("tap(3)");
+        await Pad([]);
+        Check("controle: ícones trocam sozinhos para PlayStation", await True("state.device === 'ps' && document.querySelector('#hints b.ps svg')"));
+        await Tap(15);
+        Check("controle: direcional anda na fileira", await WaitFor("state.index === 2", 3));
+        await Tap(3);
         Check("controle: triângulo abre as opções", await WaitFor("document.querySelector('.side')", 3));
-        await Js("tap(1)");
+        await Tap(1);
         Check("controle: bolinha volta", await WaitFor("!overlays.length", 3));
-        await Js("fake.axes = [-1, 0]; setTimeout(() => fake.axes = [0, 0], 900)");
-        await Task.Delay(1400);
+        await Pad([], -1);
+        await Task.Delay(800);
+        await Pad([]);
         Check("controle: analógico segurado repete", await True("state.index === 0"));
-        await Js("document.hasFocus = () => false");
-        await Task.Delay(200);
-        await Js("tap(15)");
-        await Task.Delay(500);
+        await Pad([], 0, [400, 500]);
+        await Pad([], 0, [700, 500]);
+        await Pad([]);
+        Check("touchpad: deslizar anda na fileira", await True("state.index === 1"));
+        await Pad([], 0, [700, 300]);
+        await Pad([], 0, [700, 600]);
+        await Pad([]);
+        Check("touchpad: deslizar para baixo vai ao botão Jogar", await True("state.zone === 'actions'"));
+        await Js("state.zone = 'row'; state.index = 0; render()");
+        await Js("Bridge.emit('active', { on: false })");
+        await Tap(15);
         Check("controle: ignorado quando o launcher está sem foco (Alt+Tab)", await True("state.index === 0"));
-        await Js("navigator.getGamepads = () => []; state.device = 'key'");
+        await Js("Bridge.emit('active', { on: true }); state.device = 'key'; renderHints()");
         Check("janela sem borda e não fica por cima de outras (Alt+Tab livre)", !form.TopMost && form.FormBorderStyle == FormBorderStyle.None);
     }
 
@@ -261,9 +299,12 @@ public sealed class SelfTest(MainForm form, string output)
         for (var i = 0; i < 250 && !restored; i++, await Task.Delay(100))
             restored = minimized && form.WindowState == FormWindowState.Normal;
         Check("jogo fecha e o launcher volta", restored);
+        const string State = "JSON.stringify({ telas: overlays.map(o => o.root.className + ' ' + o.root.textContent.slice(0, 40)), aba: state.tab, fileira: homeItems().slice(0, 3).map(i => i.title), aviso: document.querySelector('#toast').textContent, ocupado: !!launch.busy })";
         Check("último jogado fica em primeiro na fileira", await WaitFor($"!overlays.length && homeItems()[1].id === '{game.Id}'"));
+        _report.AppendLine("     estado: " + await Js(State));
 
         await Js("launch({ id: 'nao-existe', title: 'x' })");
         Check("erro ao abrir mostra aviso e não trava", await WaitFor("document.querySelector('#toast.on') && !overlays.length"));
+        _report.AppendLine("     estado: " + await Js(State));
     }
 }

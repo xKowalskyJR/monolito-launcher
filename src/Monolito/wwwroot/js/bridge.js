@@ -20,7 +20,7 @@ const Bridge = (() => {
 
   const names = ['Corrida Neon', 'Ilha Perdida', 'Estrada Infinita', 'Guardião', 'Órbita', 'Vale Sombrio'];
   const demo = {
-    settings: { name: 'Jogador', sounds: true, music: true, volume: 60, bootAnimation: true, minimizeOnPlay: true, returnOnExit: true, autostart: false, onlineArt: true },
+    settings: { name: 'Jogador', sounds: true, music: true, volume: 60, bootAnimation: true, minimizeOnPlay: true, returnOnExit: true, autostart: false, onlineArt: true, checkUpdates: true },
     games: names.map((title, i) => ({ id: 'demo' + i, title, type: 'game', source: 'manual', playMinutes: i * 47, lastPlayed: 1000 - i }))
   };
 
@@ -38,6 +38,7 @@ const Bridge = (() => {
 
   return {
     demo: !host,
+    emit,
     on(name, fn) { (listeners[name] ||= []).push(fn); },
     call(type, data = {}) {
       if (!host) return Promise.resolve(JSON.parse(JSON.stringify(fake(type, data))));

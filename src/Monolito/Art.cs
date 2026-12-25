@@ -1,11 +1,11 @@
 using System.Text.Json;
 
-namespace Aurora;
+namespace Monolito;
 
 /// <summary>Capas: cache local da Steam e, se permitido, a loja pública.</summary>
 public static class Art
 {
-    public const string Host = "art.aurora";
+    public const string Host = "art.monolito";
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
     private const string Cdn = "https://cdn.cloudflare.steamstatic.com/steam/apps/";
 

@@ -4,12 +4,12 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 using Microsoft.Win32;
 
-namespace Aurora;
+namespace Monolito;
 
 /// <summary>Janela sem borda do tamanho da tela. Não fica por cima de nada: Alt+Tab funciona normal.</summary>
 public sealed class MainForm : Form
 {
-    private const string AppHost = "app.aurora";
+    private const string AppHost = "app.monolito";
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     private readonly Store _store;
@@ -19,6 +19,8 @@ public sealed class MainForm : Form
     private readonly bool _windowed;
 
     public int ExitCode;
+    private readonly Controllers _controllers = new();
+    private readonly System.Windows.Forms.Timer _psHold = new() { Interval = 800 };
     public Store Store => _store;
     public CoreWebView2 Core => _web.CoreWebView2;
 
@@ -27,7 +29,7 @@ public sealed class MainForm : Form
         _selfTest = selfTest;
         _windowed = windowed;
         _store = new Store(dataDir);
-        Text = "Aurora";
+        Text = "Monólito";
         BackColor = Color.FromArgb(5, 7, 13);
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         StartPosition = FormStartPosition.Manual;
@@ -38,9 +40,16 @@ public sealed class MainForm : Form
             Bounds = Screen.PrimaryScreen!.Bounds;
         }
         Controls.Add(_web);
-        Activated += (_, _) => { _web.Focus(); Send("active", new { on = true }); };
-        // Alt+Tab: avisa a tela para calar a musica e ignorar o controle
-        Deactivate += (_, _) => Send("active", new { on = false });
+        // no autoteste nada de fora interfere: nem foco, nem controle de verdade
+        if (selfTest == null)
+        {
+            Activated += (_, _) => { _web.Focus(); Send("active", new { on = true }); SendPad(_controllers.Snapshot()); };
+            // Alt+Tab: avisa a tela para calar a musica e ignorar o controle
+            Deactivate += (_, _) => Send("active", new { on = false });
+            _controllers.Changed += s => { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => OnPad(s)); };
+        }
+        // segurar o botao PS traz o launcher de volta, mesmo de dentro de um jogo
+        _psHold.Tick += (_, _) => { _psHold.Stop(); Restore(); };
         _runner.Started += g => BeginInvoke(() => OnGameStarted());
         _runner.Exited += (g, minutes) => BeginInvoke(() => OnGameExited(g, minutes));
     }
@@ -66,6 +75,19 @@ public sealed class MainForm : Form
         _web.Focus();
     }
 
+    private void OnPad(PadSnapshot pad)
+    {
+        if (GetForegroundWindow() == Handle)
+        {
+            _psHold.Stop();
+            SendPad(pad);
+        }
+        else if (!pad.Buttons.Contains(16)) _psHold.Stop();
+        else if (!_psHold.Enabled) _psHold.Start();
+    }
+
+    public void SendPad(PadSnapshot pad) => Send("pad", pad);
+
     protected override async void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
@@ -78,7 +100,7 @@ public sealed class MainForm : Form
         {
             ExitCode = 1;
             if (_selfTest == null)
-                MessageBox.Show("Não consegui abrir a tela do launcher.\n\n" + ex.Message, "Aurora");
+                MessageBox.Show("Não consegui abrir a tela do launcher.\n\n" + ex.Message, "Monólito");
             else
                 File.WriteAllText(Path.Combine(_selfTest, "report.txt"), ex.ToString());
             Close();
@@ -114,6 +136,7 @@ public sealed class MainForm : Form
         Core.Navigate($"https://{AppHost}/index.html");
         _web.Focus();
         if (test != null) _ = test.RunAsync();
+        else _controllers.Start();
     }
 
     public int Scan()
@@ -170,7 +193,7 @@ public sealed class MainForm : Form
         {
             case "init":
                 _store.Settings.Autostart = _selfTest == null ? AutostartEnabled() : false;
-                return new { games = _store.Visible, settings = _store.Settings, version = Application.ProductVersion.Split('+')[0] };
+                return new { games = _store.Visible, settings = _store.Settings, version = CurrentVersion, pads = _controllers.Snapshot() };
             case "saveGame":
                 var saved = _store.Upsert(data.Deserialize<Game>(Store.Json)!);
                 return new { games = _store.Visible, id = saved.Id };
@@ -220,6 +243,13 @@ public sealed class MainForm : Form
             case "power":
                 Power(Field("action"));
                 return new { };
+            case "checkUpdate":
+                var (available, latest) = await Updater.CheckAsync(CurrentVersion);
+                return new { available, latest };
+            case "update":
+                Updater.Apply();
+                BeginInvoke(Close);
+                return new { };
             case "exit":
                 BeginInvoke(Close);
                 return new { };
@@ -227,6 +257,8 @@ public sealed class MainForm : Form
                 throw new InvalidOperationException("Comando desconhecido: " + type);
         }
     }
+
+    private static string CurrentVersion => Application.ProductVersion.Split('+')[0];
 
     private object PickFile(string kind)
     {
@@ -262,14 +294,14 @@ public sealed class MainForm : Form
     private static bool AutostartEnabled()
     {
         using var key = Registry.CurrentUser.OpenSubKey(RunKey);
-        return key?.GetValue("AuroraLauncher") != null;
+        return key?.GetValue("MonolitoLauncher") != null;
     }
 
     private static void SetAutostart(bool on)
     {
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (on) key.SetValue("AuroraLauncher", $"\"{Application.ExecutablePath}\"");
-        else key.DeleteValue("AuroraLauncher", false);
+        if (on) key.SetValue("MonolitoLauncher", $"\"{Application.ExecutablePath}\"");
+        else key.DeleteValue("MonolitoLauncher", false);
     }
 
     private static void Power(string action)
@@ -291,10 +323,12 @@ public sealed class MainForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         UnregisterHotKey(Handle, 1);
+        _controllers.Dispose();
         base.OnFormClosed(e);
     }
 
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr window, int id, int modifiers, int key);
     [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr window, int id);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
 }

@@ -1,4 +1,4 @@
-# Aurora Launcher: plano
+# Monólito Launcher: plano
 
 Launcher de jogos em tela cheia, no estilo da tela inicial do PS5, para Windows 11.
 
@@ -20,11 +20,11 @@ SvenGDK/OrbisPro (arquivado, estilo PS4), dumbie/ctrlui e temas PS5 para o Playn
 
 ## Arquitetura
 ```
-src/Aurora/            app Windows (janela, biblioteca, execução dos jogos)
-src/Aurora/wwwroot/    interface (roda também no navegador, com dados de demonstração)
+src/Monolito/            app Windows (janela, biblioteca, execução dos jogos)
+src/Monolito/wwwroot/    interface (roda também no navegador, com dados de demonstração)
 design/                testes de layout
-dist/                  programa pronto (Aurora.exe)
-dados: %LOCALAPPDATA%\AuroraLauncher  (library.json, settings.json, art\)
+dist/                  programa pronto (Monolito.exe)
+dados: %LOCALAPPDATA%\MonolitoLauncher  (library.json, settings.json, art\)
 ```
 A interface fala com o app por mensagens JSON (`postMessage`).
 
@@ -59,9 +59,9 @@ Animações só com `transform` e `opacity`, imagens pré-carregadas, janela min
 | Tag | Conteúdo |
 |---|---|
 | v0.1.0 | plano e testes de layout |
-| v0.2.0 | interface completa com dados de demonstração |
-| v0.3.0 | app Windows, Steam, Epic, cadastro manual |
-| v1.0.0 | testado e revisado |
+| v0.3.0 | interface, app Windows, Steam, Epic, cadastro manual, autoteste |
+| v1.0.0 | testes de controle e fluidez |
+| v1.1.0 | nome Monólito, controle direto com touchpad, atualização pelo launcher |
 
 ## Como saber que está pronto
 - Compila sem avisos.
