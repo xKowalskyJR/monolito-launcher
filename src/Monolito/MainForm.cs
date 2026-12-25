@@ -194,7 +194,10 @@ public sealed class MainForm : Form
         {
             case "init":
                 _store.Settings.Autostart = _selfTest == null ? AutostartEnabled() : false;
-                return new { games = _store.Visible, settings = _store.Settings, version = CurrentVersion, pads = _controllers.Snapshot() };
+                // primeira abertura depois de uma atualização
+                var updated = File.Exists(UpdateMark) && File.ReadAllText(UpdateMark) == CurrentVersion;
+                if (updated) File.Delete(UpdateMark);
+                return new { games = _store.Visible, settings = _store.Settings, version = CurrentVersion, updated, pads = _controllers.Snapshot() };
             case "saveGame":
                 var saved = _store.Upsert(data.Deserialize<Game>(Store.Json)!);
                 return new { games = _store.Visible, id = saved.Id };
@@ -276,8 +279,9 @@ public sealed class MainForm : Form
                 var tried = File.Exists(UpdateMark) && File.ReadAllText(UpdateMark) == latest;
                 return new { available, latest, tried };
             case "update":
-                File.WriteAllText(UpdateMark, Field("latest"));
                 var program = await Updater.UpdateAsync((percent, text) => Send("update", new { percent, text }));
+                // só marca o que foi instalado: download que falhou é tentado de novo
+                File.WriteAllText(UpdateMark, Field("latest"));
                 Restart(program);
                 return new { };
             case "exit":
@@ -304,7 +308,7 @@ public sealed class MainForm : Form
         if (!_store.Settings.OnlineArt) throw new InvalidOperationException("A busca na internet está desligada nas configurações.");
     }
 
-    private static string CurrentVersion => Application.ProductVersion.Split('+')[0];
+    internal static string CurrentVersion => Application.ProductVersion.Split('+')[0];
 
     private object PickFile(string kind)
     {

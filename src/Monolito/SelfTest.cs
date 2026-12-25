@@ -83,6 +83,7 @@ public sealed class SelfTest(MainForm form, string output)
         try
         {
             Units();
+            await UpdateChecks();
             await Interface();
             Pads();
             await Controller();
@@ -219,6 +220,7 @@ public sealed class SelfTest(MainForm form, string output)
         await Shot("09c-cadastro-playstation");
         await Press("back");
 
+        Check("versão aparece no canto e na abertura", await True($"document.querySelector('#ver').textContent === 'v{MainForm.CurrentVersion}' && document.querySelector('#splashver').textContent === 'v{MainForm.CurrentVersion}'"));
         await Js("state.device = 'key'; openSearch()");
         await Js("const i = overlays.at(-1).root.querySelector('input'); i.value = 'zzzz'; i.oninput()");
         Check("busca sem resultado fica vazia", await True("!document.querySelector('.results .card')"));
@@ -270,6 +272,63 @@ public sealed class SelfTest(MainForm form, string output)
         var sgdb = Art.ParseGridDbGames("""{"success":true,"data":[{"id":7,"name":"X"}]}""");
         Check("capas: lê as respostas do SteamGridDB", sgdb is [{ Id: "7", Source: "griddb" }] && Art.FirstImage("""{"success":true,"data":[{"url":"a","thumb":"b"}]}""", "thumb") == "b" && Art.FirstImage("""{"success":true,"data":[]}""", "url") == null);
         Check("atualização: escolhe a maior versão", Updater.Latest(["abc\trefs/tags/v1.2.0", "def\trefs/tags/v1.10.0", "x\trefs/tags/teste"]) == new Version(1, 10, 0));
+    }
+
+    /// <summary>Atualização da portátil: um pacote de mentira servido aqui mesmo, e a release de verdade só consultada.</summary>
+    private async Task UpdateChecks()
+    {
+        var parsed = Releases.Parse("""{"tag_name":"v9.8.7","assets":[{"name":"Monolito-portable.zip","url":"u","size":5,"digest":"sha256:ab"}]}""");
+        Check("atualização: lê a release", parsed is { AssetUrl: "u", Size: 5, Sha256: "ab" } && parsed.Version == new Version(9, 8, 7));
+
+        var current = new Version(MainForm.CurrentVersion);
+        var content = Path.Combine(output, "pacote");
+        Directory.CreateDirectory(content);
+        File.Copy(Environment.ProcessPath!, Path.Combine(content, "Monolito.exe"), true);
+        var zip = Path.Combine(output, "pacote.zip");
+        File.Delete(zip);
+        System.IO.Compression.ZipFile.CreateFromDirectory(content, zip);
+        var bytes = File.ReadAllBytes(zip);
+
+        using var server = new System.Net.HttpListener();
+        var address = "http://localhost:47613/";
+        server.Prefixes.Add(address);
+        server.Start();
+        var serving = Task.Run(async () =>
+        {
+            while (server.IsListening)
+            {
+                try
+                {
+                    var call = await server.GetContextAsync();
+                    await call.Response.OutputStream.WriteAsync(bytes);
+                    call.Response.Close();
+                }
+                catch (Exception e) when (e is System.Net.HttpListenerException or ObjectDisposedException) { return; }
+            }
+        });
+
+        var folder = Path.Combine(output, "portatil");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "Monolito.exe"), "antigo");
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+        var steps = new List<int>();
+
+        async Task<bool> Refused(Release release)
+        {
+            try { await Releases.InstallAsync(release, folder, (_, _) => { }); return false; }
+            catch (InvalidOperationException) { return File.ReadAllText(Path.Combine(folder, "Monolito.exe")) == "antigo"; }
+        }
+        Check("atualização: pacote alterado é recusado e nada muda", await Refused(new Release(current, address, bytes.Length, new string('0', 64))));
+        Check("atualização: versão diferente da anunciada é recusada", await Refused(new Release(new Version(99, 0, 0), address, bytes.Length, hash)));
+        await Releases.InstallAsync(new Release(current, address, bytes.Length, hash), folder, (percent, _) => steps.Add(percent));
+        Updater.CleanOld(folder);
+        Check("atualização: baixa, confere e instala com progresso", new FileInfo(Path.Combine(folder, "Monolito.exe")).Length > 1000
+            && steps.Count > 2 && steps.SequenceEqual(steps.Order()) && steps[^1] == 100);
+        server.Stop();
+        await serving;
+
+        try { Check("atualização: acha a última release no GitHub", (await Releases.LatestAsync()).Size > 1_000_000); }
+        catch (InvalidOperationException e) { Check("atualização: acha a última release no GitHub (" + e.Message + ")", false); }
     }
 
     private Task Pad(int[] buttons, double x = 0, int[]? touch = null)

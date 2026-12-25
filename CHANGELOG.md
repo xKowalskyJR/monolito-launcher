@@ -1,5 +1,10 @@
 # Versões
 
+## v1.5.0
+- A versão portátil também se atualiza sozinha: baixa o zip da última release, confere e reinicia.
+- Barra de progresso mostra quanto já baixou, e um aviso confirma a versão nova.
+- A versão atual aparece no canto inferior esquerdo e na tela de abertura.
+
 ## v1.4.0
 - Saiu o quadrado da loja da Steam: a fileira começa nos seus jogos.
 - Capas também da PlayStation Store: ícone quadrado e fundo como no PS5.

@@ -875,6 +875,8 @@ async function start() {
   const data = await Bridge.call('init');
   Object.assign(state, { games: data.games, settings: data.settings, version: data.version });
   applySettings();
+  $('#ver').textContent = $('#splashver').textContent = 'v' + state.version;
+  if (data.updated) setTimeout(() => toast('Atualizado para a versão ' + state.version), 2600);
   state.index = firstIndex();
   buildRow();
   render();

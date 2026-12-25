@@ -36,7 +36,7 @@ DualSense, DualShock 4 e Xbox são lidos direto pelo Windows e os ícones na tel
 Com o DualSense por Bluetooth o launcher liga o modo completo (necessário para o touchpad); se algum jogo antigo não reconhecer o controle depois disso, desligue e ligue o controle.
 
 ## Atualizar
-Ao abrir, o launcher procura versão nova; se houver, mostra a barra de progresso, atualiza e reabre. Dá para desligar em **Configurações → Atualizar sozinho ao abrir**, e procurar na hora em **Procurar atualização**. A versão portátil (zip) não se atualiza sozinha.
+Ao abrir, o launcher procura versão nova; se houver, mostra a barra de progresso, atualiza e reabre. Dá para desligar em **Configurações → Atualizar sozinho ao abrir**, e procurar na hora em **Procurar atualização**. A versão portátil (zip) baixa o pacote da última release, confere o SHA-256 e troca os arquivos; como o repositório é privado, ela usa o login do GitHub que o git guarda no PC.
 
 ### Depois de mexer no código
 Depois de qualquer mudança no código, feche o launcher e rode:

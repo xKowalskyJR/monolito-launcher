@@ -4,9 +4,8 @@ using System.Diagnostics;
 namespace Monolito;
 
 /// <summary>
-/// Atualização pelo git: o programa mora em dist\ dentro da pasta do projeto, então basta
-/// ver se há uma tag de versão mais nova no GitHub. Usa o login do git que já está no PC,
-/// por isso funciona com repositório privado e sem guardar senha nenhuma.
+/// Atualização. Rodando de dist\ dentro da pasta do projeto, usa o git: vê a tag mais nova, baixa e compila.
+/// Em qualquer outra pasta (versão portátil), baixa o zip da última release (ver Releases).
 /// </summary>
 public static class Updater
 {
@@ -18,6 +17,14 @@ public static class Updater
         return null;
     }
 
+    // a pasta do projeto, só quando o programa roda de dentro de dist\
+    private static string? ProjectRoot()
+    {
+        var root = FindRoot(AppContext.BaseDirectory);
+        return root != null && Path.GetFullPath(AppContext.BaseDirectory).TrimEnd('\\').Equals(Path.Combine(root, "dist"), StringComparison.OrdinalIgnoreCase)
+            ? root : null;
+    }
+
     /// <summary>Maior tag no formato vX.Y.Z.</summary>
     public static Version? Latest(IEnumerable<string> lines) => lines
         .Select(l => l.Trim().Split('/').Last())
@@ -27,8 +34,12 @@ public static class Updater
 
     public static async Task<(bool Available, string Latest)> CheckAsync(string current)
     {
-        var root = FindRoot(AppContext.BaseDirectory)
-            ?? throw new InvalidOperationException("A versão portátil não se atualiza sozinha. Baixe o zip novo no GitHub.");
+        var root = ProjectRoot();
+        if (root == null)
+        {
+            var release = await Releases.LatestAsync();
+            return (release.Version > Version.Parse(current), release.Version.ToString());
+        }
         var output = await RunAsync(root, "git", TimeSpan.FromSeconds(20), "ls-remote", "--tags", "--refs", "origin");
         var latest = Latest(output.Split('\n'))
             ?? throw new InvalidOperationException("Nenhuma versão publicada ainda.");
@@ -41,17 +52,21 @@ public static class Updater
     /// </summary>
     public static async Task<string> UpdateAsync(Action<int, string> progress)
     {
-        var root = FindRoot(AppContext.BaseDirectory);
-        var dist = root == null ? null : Path.Combine(root, "dist");
-        if (dist == null || !Path.GetFullPath(AppContext.BaseDirectory).TrimEnd('\\').Equals(dist, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Para atualizar, abra o launcher pela pasta do projeto.");
+        var root = ProjectRoot();
+        if (root == null)
+        {
+            var folder = AppContext.BaseDirectory;
+            await Releases.InstallAsync(await Releases.LatestAsync(), folder, progress);
+            return Path.Combine(folder, "Monolito.exe");
+        }
+        var dist = Path.Combine(root, "dist");
 
         progress(8, "Baixando a versão nova…");
-        await RunAsync(root!, "git", TimeSpan.FromSeconds(90), "pull", "--ff-only", "--tags", "--quiet");
+        await RunAsync(root, "git", TimeSpan.FromSeconds(90), "pull", "--ff-only", "--tags", "--quiet");
 
-        var stage = Path.Combine(root!, "dist-novo");
+        var stage = Path.Combine(root, "dist-novo");
         if (Directory.Exists(stage)) Directory.Delete(stage, true);
-        var build = RunAsync(root!, "dotnet", TimeSpan.FromMinutes(5),
+        var build = RunAsync(root, "dotnet", TimeSpan.FromMinutes(5),
             "publish", Path.Combine("src", "Monolito", "Monolito.csproj"), "-c", "Release", "-o", stage, "--nologo");
         // o compilador não diz quanto falta: a barra anda devagar até ele terminar
         for (double percent = 30; !build.IsCompleted; percent += (88 - percent) * 0.05)
@@ -111,12 +126,26 @@ public static class Updater
         }
     }
 
-    private static async Task<string> RunAsync(string folder, string program, TimeSpan limit, params string[] args)
+    /// <summary>O login do GitHub que o git já guarda neste PC (só lido na hora, nunca gravado).</summary>
+    public static async Task<string?> GitLoginAsync()
+    {
+        try
+        {
+            var output = await RunAsync(AppContext.BaseDirectory, "git", TimeSpan.FromSeconds(15), "protocol=https\nhost=github.com\n\n", "credential", "fill");
+            return output.Split('\n').FirstOrDefault(l => l.StartsWith("password="))?[9..].Trim();
+        }
+        catch (InvalidOperationException) { return null; } // sem git ou sem login salvo
+    }
+
+    private static Task<string> RunAsync(string folder, string program, TimeSpan limit, params string[] args) =>
+        RunAsync(folder, program, limit, null, args);
+
+    private static async Task<string> RunAsync(string folder, string program, TimeSpan limit, string? input, params string[] args)
     {
         var start = new ProcessStartInfo(program)
         {
             WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardOutput = true, RedirectStandardError = true,
+            RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = input != null,
         };
         foreach (var a in args) start.ArgumentList.Add(a);
         // nunca ficar preso esperando senha numa janela escondida
@@ -126,6 +155,11 @@ public static class Updater
         {
             using var process = Process.Start(start)!;
             using var timeout = new CancellationTokenSource(limit);
+            if (input != null)
+            {
+                await process.StandardInput.WriteAsync(input);
+                process.StandardInput.Close();
+            }
             try
             {
                 var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
