@@ -54,7 +54,9 @@ internal static class Program
         }
 
         ApplicationConfiguration.Initialize();
-        using var form = new MainForm(Path.GetFullPath(data), selfTest, args.Contains("--windowed"));
+        // na primeira abertura não começa escondido: a pessoa precisa ver a tela de boas-vindas
+        using var form = new MainForm(Path.GetFullPath(data), selfTest, args.Contains("--windowed"),
+            startHidden: args.Contains("--bandeja") && selfTest == null && previous == 0 && File.Exists(Path.Combine(data, "settings.json")));
         if (previous != 0) form.Shown += (_, _) => form.Restore();
         var wait = ThreadPool.RegisterWaitForSingleObject(show, (_, _) =>
         {

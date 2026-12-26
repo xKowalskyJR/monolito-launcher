@@ -36,6 +36,30 @@ public static class PadLight
         return r;
     }
 
+    /// <summary>Liga (ou desliga, com força 0) os motores, sem mexer na cor.</summary>
+    public static byte[] Rumble(bool dualSense, bool bluetooth, byte strength, int length)
+    {
+        var size = bluetooth ? 78 : dualSense ? 48 : 32;
+        var r = new byte[Math.Max(size, length)];
+        int at;
+        if (dualSense)
+        {
+            if (bluetooth) { r[0] = 0x31; r[2] = 0x10; at = 3; }
+            else { r[0] = 0x02; at = 1; }
+            r[at] = 0x03;       // vibração simples, no lugar da tátil
+            r[at + 2] = r[at + 3] = strength;
+        }
+        else
+        {
+            if (bluetooth) { r[0] = 0x11; r[1] = 0xC0; at = 3; }
+            else { r[0] = 0x05; at = 1; }
+            r[at] = 0x01;       // só os motores
+            r[at + 3] = r[at + 4] = strength;
+        }
+        if (bluetooth) BitConverter.TryWriteBytes(r.AsSpan(74, 4), Crc(r.AsSpan(0, 74)));
+        return r;
+    }
+
     private static uint Crc(ReadOnlySpan<byte> data)
     {
         var crc = 0xFFFFFFFFu;

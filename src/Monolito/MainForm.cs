@@ -46,12 +46,16 @@ public sealed class MainForm : Form
     private bool _shareUsed;
     private PadSnapshot _lastPad = new("ps", [], [0, 0], null, []);
     private readonly HashSet<string> _lowWarned = [];
+    private readonly HashSet<string> _charging = [];
+    // ligado com o PC: só a bandeja e o controle, sem criar a tela até alguém pedir
+    private bool _startHidden, _neverShown;
     public bool MouseMode => _mouseTick.Enabled;
     public Store Store => _store;
     public CoreWebView2 Core => _web.CoreWebView2;
 
-    public MainForm(string dataDir, string? selfTest, bool windowed)
+    public MainForm(string dataDir, string? selfTest, bool windowed, bool startHidden = false)
     {
+        _startHidden = startHidden;
         _selfTest = selfTest;
         _windowed = windowed;
         _store = new Store(dataDir);
@@ -91,6 +95,26 @@ public sealed class MainForm : Form
         };
     }
 
+    protected override void SetVisibleCore(bool value)
+    {
+        if (value && _startHidden)
+        {
+            _startHidden = false;
+            _background = _neverShown = true;
+            CreateHandle(); // sem janela na tela, mas capaz de receber o atalho e o "abrir de novo"
+            RegisterHotKey(Handle, 1, 0x0001 | 0x0002 /* Alt+Ctrl */, (int)Keys.Home);
+            _controllers.Idle = true;
+            if (_selfTest == null)
+            {
+                RefreshAutostart();
+                _controllers.Start();
+            }
+            ShowTray();
+            return; // a janela continua escondida
+        }
+        base.SetVisibleCore(value);
+    }
+
     private void Listen() => _controllers.Changed += s => { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => OnPad(s)); };
 
     // solta a tela e os controles (quase toda a memória); o programa só fica vivo para contar o tempo
@@ -100,7 +124,8 @@ public sealed class MainForm : Form
         _psHold.Stop();
         _doze.Stop();
         // o controle só continua sendo lido se algum recurso precisar dele com o jogo aberto
-        if (!_store.Settings.LowBattery && !_store.Settings.PadMouse) _controllers.Dispose();
+        var buzz = _store.Settings.Rumble && _store.Settings.BreakMinutes > 0;
+        if (!_store.Settings.LowBattery && !_store.Settings.PadMouse && !buzz) _controllers.Dispose();
         WindowState = FormWindowState.Minimized;
         Hide();
         Controls.Remove(_web);
@@ -124,7 +149,7 @@ public sealed class MainForm : Form
     private string ModeFor(Game? game) => game?.OnLaunch switch
     {
         "keep" or "minimize" or "tray" or "close" => game.OnLaunch,
-        _ => _store.Settings.CloseOnPlay ? "close" : _store.Settings.MinimizeOnPlay ? "minimize" : "keep",
+        _ => _store.Settings.CloseOnPlay ? "close" : !_store.Settings.MinimizeOnPlay ? "keep" : _store.Settings.TrayOnPlay ? "tray" : "minimize",
     };
 
     private void HandOff()
@@ -145,13 +170,20 @@ public sealed class MainForm : Form
         if (every <= 0) return;
         _breakTicks++;
         if (_breakTicks % (every * 2) != 0) return;
-        Notice?.Close();
-        Notice = new BreakNotice(_breakTicks / 2);
-        Notice.Show();
+        var minutes = _breakTicks / 2;
+        ShowNotice(BreakNotice.Text_(minutes), "Que tal levantar e beber água?", buzz: true);
         if (_selfTest == null) System.Media.SystemSounds.Asterisk.Play();
     }
 
     private void HideToTray()
+    {
+        ShowTray();
+        WindowState = FormWindowState.Minimized; // primeiro minimiza: é o que faz a tela dormir
+        _web.Visible = false; // antes de esconder a janela: depois o navegador não fica sabendo e não dorme
+        Hide();
+    }
+
+    private void ShowTray()
     {
         if (_tray == null)
         {
@@ -159,8 +191,6 @@ public sealed class MainForm : Form
             _tray.MouseClick += (_, _) => Restore();
         }
         _tray.Visible = true;
-        WindowState = FormWindowState.Minimized; // primeiro minimiza: é o que faz a tela dormir
-        Hide();
     }
 
     private void Remember(bool low)
@@ -212,7 +242,15 @@ public sealed class MainForm : Form
 
     public void Restore()
     {
-        if (_background)
+        if (_neverShown)
+        {
+            // primeira vez que a janela aparece: quem monta a tela é a carga normal dela (OnLoad)
+            _background = _neverShown = false;
+            _controllers.Dispose();
+            _controllers = new Controllers();
+            if (_selfTest == null) Listen();
+        }
+        else if (_background)
         {
             _background = false;
             Revived = ReviveAsync();
@@ -238,7 +276,7 @@ public sealed class MainForm : Form
             return;
         }
         ShareCheck(pad);
-        if (_background || !pad.Buttons.Contains(16)) _psHold.Stop();
+        if ((_background && !_neverShown) || !pad.Buttons.Contains(16)) _psHold.Stop();
         else if (!_psHold.Enabled) _psHold.Start();
     }
 
@@ -264,17 +302,23 @@ public sealed class MainForm : Form
         foreach (var pad in pads)
         {
             var key = pad.Serial ?? pad.Key;
+            // só avisa "carregado" de um controle que foi visto carregando
+            if (pad.Charging && pad.Battery < 100) _charging.Add(key);
+            else if (!pad.Wireless && pad.Battery >= 100 && _charging.Remove(key) && _store.Settings.LowBattery)
+                ShowNotice("Controle carregado", "Já pode tirar o cabo.", buzz: true);
+            else if (pad.Wireless) _charging.Remove(key);
             if (pad.Charging || pad.Battery > 25) _lowWarned.Remove(key);
             else if (_store.Settings.LowBattery && pad.Wireless && pad.Battery <= 15 && _lowWarned.Add(key))
-                ShowNotice($"Controle com {pad.Battery}% de bateria", "Ligue o cabo para não desligar no meio.");
+                ShowNotice($"Controle com {pad.Battery}% de bateria", "Ligue o cabo para não desligar no meio.", buzz: true);
         }
     }
 
-    private void ShowNotice(string message, string detail)
+    private void ShowNotice(string message, string detail, bool buzz = false)
     {
         Notice?.Close();
         Notice = new BreakNotice(message, detail);
         Notice.Show();
+        if (buzz && _store.Settings.Rumble) _ = _controllers.BuzzAsync();
     }
 
     public void SendPad(PadSnapshot pad) => Send("pad", pad);
@@ -395,6 +439,7 @@ public sealed class MainForm : Form
         {
             case "init":
                 _store.Settings.Autostart = _selfTest == null ? AutostartEnabled() : false;
+                if (_selfTest == null) RefreshAutostart();
                 // primeira abertura depois de uma atualização
                 var updated = File.Exists(UpdateMark) && File.ReadAllText(UpdateMark) == CurrentVersion;
                 if (updated) File.Delete(UpdateMark);
@@ -468,7 +513,8 @@ public sealed class MainForm : Form
             case "saveSettings":
                 var settings = data.Deserialize<Settings>(Store.Json)!;
                 settings.GridDbKey = settings.GridDbKey?.Trim() ?? "";
-                if (settings.Autostart != _store.Settings.Autostart && _selfTest == null) SetAutostart(settings.Autostart);
+                var autostartChanged = settings.Autostart != _store.Settings.Autostart || settings.StartInTray != _store.Settings.StartInTray;
+                if (autostartChanged && _selfTest == null) SetAutostart(settings.Autostart, settings.StartInTray);
                 _store.Settings = settings;
                 _store.SaveSettings();
                 _store.FirstRun = false;
@@ -670,10 +716,21 @@ public sealed class MainForm : Form
         return key?.GetValue("MonolitoLauncher") != null;
     }
 
-    private static void SetAutostart(bool on)
+    public static string AutostartCommand(string program, bool tray) => $"\"{program}\"" + (tray ? " --bandeja" : "");
+
+    // quem já abria junto com o Windows passa a usar a opção atual (só se for este mesmo programa)
+    private void RefreshAutostart()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(RunKey);
+        var now = key?.GetValue("MonolitoLauncher") as string;
+        if (now == null || !now.StartsWith($"\"{Application.ExecutablePath}\"", StringComparison.OrdinalIgnoreCase)) return;
+        if (now != AutostartCommand(Application.ExecutablePath, _store.Settings.StartInTray)) SetAutostart(true, _store.Settings.StartInTray);
+    }
+
+    private static void SetAutostart(bool on, bool tray)
     {
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (on) key.SetValue("MonolitoLauncher", $"\"{Application.ExecutablePath}\"");
+        if (on) key.SetValue("MonolitoLauncher", AutostartCommand(Application.ExecutablePath, tray));
         else key.DeleteValue("MonolitoLauncher", false);
     }
 

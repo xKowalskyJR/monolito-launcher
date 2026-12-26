@@ -919,12 +919,13 @@ function openSettings() {
     return row;
   };
   const first = item(ov, panel, 'Editar perfil', s.name, () => { closeOverlay(ov); openProfile(); });
-  const modes = ['Minimizar o launcher', 'Fechar o launcher', 'Deixar o launcher aberto'];
-  const mode = () => s.closeOnPlay ? 1 : s.minimizeOnPlay ? 0 : 2;
+  const modes = ['Minimizar para a bandeja', 'Minimizar na barra de tarefas', 'Fechar o launcher', 'Deixar o launcher aberto'];
+  const mode = () => s.closeOnPlay ? 2 : !s.minimizeOnPlay ? 3 : s.trayOnPlay ? 0 : 1;
   const play = item(ov, panel, 'Ao abrir um jogo', modes[mode()], () => {
-    const next = (mode() + 1) % 3;
-    s.closeOnPlay = next === 1;
-    s.minimizeOnPlay = next === 0;
+    const next = (mode() + 1) % 4;
+    s.closeOnPlay = next === 2;
+    s.minimizeOnPlay = next < 2;
+    s.trayOnPlay = next === 0;
     play.value_.textContent = modes[next];
     commit();
   });
@@ -937,7 +938,8 @@ function openSettings() {
   });
   toggle('Luz do controle na cor do jogo', 'padLight').addEventListener('click', () => { lightId = null; setTimeout(() => padLight(current().id || ''), 100); });
   toggle('Mostrar jogos grátis da Epic', 'freeGames').addEventListener('click', () => setTimeout(loadFree, 300));
-  toggle('Aviso de bateria fraca do controle', 'lowBattery');
+  toggle('Avisos de bateria do controle (fraca e carregada)', 'lowBattery');
+  toggle('Controle vibra nos avisos', 'rumble');
   toggle('Controle como mouse (segure Share fora do launcher)', 'padMouse');
   toggle('Sons de navegação', 'sounds');
   toggle('Música ambiente', 'music');
@@ -949,6 +951,7 @@ function openSettings() {
   toggle('Animação de abertura', 'bootAnimation');
   toggle('Voltar quando o jogo fechar', 'returnOnExit');
   toggle('Abrir junto com o Windows', 'autostart');
+  toggle('Ao ligar o PC, começar escondido na bandeja', 'startInTray');
   toggle('Buscar capas na internet', 'onlineArt');
   const key = textField(ov, panel, 'Chave do SteamGridDB (opcional: capas quadradas e de jogos fora da Steam)', s.gridDbKey, v => { s.gridDbKey = v; commit(); });
   key.type = 'password';

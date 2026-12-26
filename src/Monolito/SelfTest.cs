@@ -231,6 +231,13 @@ public sealed class SelfTest(MainForm form, string output)
         _report.AppendLine($"     medida: tela pronta em {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds:0} ms");
         // espera as capas que vêm da internet
         await Task.Delay(6000);
+        // MONOLITO_SO=jogo: só abrir e fechar um jogo
+        if (Environment.GetEnvironmentVariable("MONOLITO_SO") == "jogo")
+        {
+            await Launching();
+            File.WriteAllText(Path.Combine(output, "report.txt"), _report.ToString());
+            Environment.Exit(_errors.Count == 0 && !_report.ToString().Contains("FALHA") ? 0 : 1);
+        }
         if (Environment.GetEnvironmentVariable("MONOLITO_SO") == "novidades")
         {
             await NewScreens();
@@ -717,6 +724,31 @@ public sealed class SelfTest(MainForm form, string output)
         Check("bateria: avisa sem fio, uma vez, e de novo depois de carregar", quiet && warned && once && form.Notice is { Visible: true });
         form.Notice?.Close();
 
+        // carregado: só de quem foi visto carregando
+        form.Notice?.Close();
+        form.BatteryCheck([new("cheio", "ps", "DualSense") { Battery = 100 }]);
+        var silent = form.Notice is not { Visible: true };
+        form.BatteryCheck([new("cheio", "ps", "DualSense") { Battery = 85, Charging = true }]);
+        form.BatteryCheck([new("cheio", "ps", "DualSense") { Battery = 100 }]);
+        Check("bateria: avisa quando termina de carregar", silent && form.Notice is { Visible: true } && form.Notice.Message == "Controle carregado");
+        form.Notice?.Close();
+
+        // vibração: posição dos motores e o controle de verdade aceitando
+        var shake = PadLight.Rumble(true, false, 170, 48);
+        var shakeAir = PadLight.Rumble(true, true, 170, 547);
+        Check("vibração: motores no lugar certo", shake[1] == 3 && shake[3] == 170 && shake[4] == 170 && shakeAir[3] == 3 && shakeAir[5] == 170 && BitConverter.ToUInt32(shakeAir, 74) != 0);
+        using (var controllers = new Controllers())
+        {
+            controllers.Start();
+            await Task.Delay(1500);
+            var sony = controllers.Snapshot().Pads.Count(p => p.Kind == "ps");
+            await controllers.BuzzAsync();
+            _report.AppendLine($"     vibração: {controllers.Buzzed} controle(s) Sony aceitaram");
+            if (sony > 0) Check("vibração: o controle aceitou", controllers.Buzzed > 0);
+        }
+        Check("abrir com o Windows: vai para a bandeja", MainForm.AutostartCommand(@"C:\x\Monolito.exe", true) == "\"C:\\x\\Monolito.exe\" --bandeja"
+            && MainForm.AutostartCommand(@"C:\x\Monolito.exe", false) == "\"C:\\x\\Monolito.exe\"");
+
         // controle como mouse: os comandos gerados (sem mexer no mouse de verdade)
         var sent = new List<(uint Flags, int X, int Y, int Data)>();
         var mouse = new PadMouse((f, x, y, d) => sent.Add((f, x, y, d)));
@@ -824,13 +856,14 @@ public sealed class SelfTest(MainForm form, string output)
         await Js($"refresh({JsonSerializer.Serialize(form.Store.Visible, Store.Json)})");
         Check("pasta do jogo: acha a pasta do programa", (await Js($"Bridge.call('openFolder', {{ id: '{game.Id}' }}).then(r => window.folder_ = r.folder)")).Length > 0 && await WaitFor("window.folder_?.endsWith('jogo-falso')", 5));
         await Js($"launch(state.games.find(g => g.id === '{game.Id}'))");
-        await Task.Delay(700);
+        // a foto tem de sair antes de a janela ir para a bandeja: escondida, a tela não responde à captura
+        await Task.Delay(100);
         await Shot("12-abrindo");
 
         var minimized = false;
         for (var i = 0; i < 150 && !minimized; i++, await Task.Delay(100))
             minimized = form.WindowState == FormWindowState.Minimized;
-        Check("jogo abre e o launcher minimiza", minimized);
+        Check("jogo abre e o launcher vai para a bandeja (padrão)", minimized && await Until(() => !form.Visible, 5));
 
         var asleep = false;
         for (var i = 0; i < 80 && !asleep; i++, await Task.Delay(100)) asleep = form.Asleep;
@@ -839,8 +872,8 @@ public sealed class SelfTest(MainForm form, string output)
 
         var restored = false;
         for (var i = 0; i < 350 && !restored; i++, await Task.Delay(100))
-            restored = minimized && form.WindowState == FormWindowState.Normal;
-        Check("jogo fecha e o launcher volta", restored);
+            restored = minimized && form.Visible && form.WindowState == FormWindowState.Normal;
+        Check("jogo fecha e o launcher volta a aparecer", restored);
         Check("ao voltar a tela acorda sem a tela de abrindo", !form.Asleep && await WaitFor("!overlays.length && !state.running", 5));
         const string State = "JSON.stringify({ telas: overlays.map(o => o.root.className + ' ' + o.root.textContent.slice(0, 40)), fileira: homeItems().slice(0, 3).map(i => i.title), aviso: document.querySelector('#toast').textContent, ocupado: !!launch.busy })";
         Check("último jogado fica em primeiro na fileira", await WaitFor($"!overlays.length && homeItems()[0].id === '{game.Id}'"));

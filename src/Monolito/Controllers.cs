@@ -68,8 +68,51 @@ public sealed class Controllers : IDisposable
         });
     }
 
+    /// <summary>Quantos controles aceitaram a última vibração (diagnóstico).</summary>
+    public int Buzzed;
+
+    /// <summary>Dois toques curtos na mão, para os avisos que o jogo em tela cheia esconde.</summary>
+    public Task BuzzAsync()
+    {
+        (string Path, Light Pad)[] pads;
+        int[] xbox;
+        lock (_lock)
+        {
+            pads = _lights.Select(p => (p.Key, p.Value)).ToArray();
+            xbox = _pads.Keys.Where(k => k.StartsWith("xinput-", StringComparison.Ordinal)).Select(k => int.Parse(k[7..])).ToArray();
+        }
+        return Task.Run(async () =>
+        {
+            void Motors(byte strength)
+            {
+                lock (_writing) Buzzed = pads.Count(p => Send(p.Path, p.Pad, length => PadLight.Rumble(p.Pad.DualSense, p.Pad.Bluetooth, strength, length)));
+                var both = new XVibration { Left = (ushort)(strength * 257), Right = (ushort)(strength * 257) };
+                foreach (var index in xbox) XInputSetState(index, ref both);
+            }
+            for (var i = 0; i < 2; i++)
+            {
+                Motors(170);
+                var felt = Buzzed;
+                await Task.Delay(170);
+                Motors(0); // sempre desliga, para o motor não ficar ligado
+                Buzzed = felt;
+                await Task.Delay(130);
+            }
+        });
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct XVibration { public ushort Left, Right; }
+    [DllImport("xinput1_4.dll")] private static extern int XInputSetState(int index, ref XVibration vibration);
+
     // acesso próprio para escrever: o da leitura está sempre ocupado esperando o controle
     private static bool Paint(string path, Light pad, Color color)
+    {
+        if (!Send(path, pad, length => PadLight.Report(pad.DualSense, pad.Bluetooth, color, length, setup: !pad.Ready))) return false;
+        return pad.Ready = true;
+    }
+
+    private static bool Send(string path, Light pad, Func<int, byte[]> build)
     {
         if (pad.Gone) return false;
         if (pad.Writer == null)
@@ -79,8 +122,8 @@ public sealed class Controllers : IDisposable
             pad.Writer = handle;
             pad.Length = Hid.OutputLength(handle);
         }
-        var report = PadLight.Report(pad.DualSense, pad.Bluetooth, color, pad.Length, setup: !pad.Ready);
-        if (Hid.WriteFile(pad.Writer, report, report.Length, out _, IntPtr.Zero)) return pad.Ready = true;
+        var report = build(pad.Length);
+        if (Hid.WriteFile(pad.Writer, report, report.Length, out _, IntPtr.Zero)) return true;
         pad.Writer.Dispose();
         pad.Writer = null;
         return false;
@@ -192,7 +235,7 @@ public sealed class Controllers : IDisposable
                     lock (open) open.Remove(path);
                 }) { IsBackground = true, Name = "controle-" + name }.Start();
             }
-            Thread.Sleep(2000);
+            Thread.Sleep(Idle ? 5000 : 2000);
         }
     }
 
@@ -214,6 +257,7 @@ public sealed class Controllers : IDisposable
             lock (_lock) { _lights[path] = lamp; light = _light; }
             if (light is { } color) lock (_writing) Paint(path, lamp, color);
             var report = new byte[1024];
+            var seen = 0;
             while (!_stop)
             {
                 var read = stream.Read(report, 0, report.Length);
@@ -221,6 +265,7 @@ public sealed class Controllers : IDisposable
                 Reports++;
                 LastReportId = report[0];
                 if (read > 56) Raw[path] = $"id={report[0]:x2} tamanho={read} bt={bluetooth} b52-56={Convert.ToHexString(report, 52, 5)}";
+                if (Idle && ++seen % 8 != 0) continue; // ~85 por segundo ainda pega qualquer aperto
                 if (ParseSony(report.AsSpan(0, read), dualSense, bluetooth) is not { } state) continue;
                 Understood++;
                 Update(device, state);

@@ -1,5 +1,12 @@
 # Versões
 
+## v1.13.0
+- Ao abrir um jogo, o launcher vai para a bandeja em vez de ficar na barra de tarefas.
+- Na bandeja, a tela do launcher passa a dormir de verdade.
+- O controle vibra junto dos avisos.
+- Aviso quando o controle termina de carregar.
+- Abrindo com o Windows, começa só na bandeja, sem carregar a tela.
+
 ## v1.12.1
 - A luz do controle não engasga mais a troca de jogo: a cor muda quando você para no jogo.
 

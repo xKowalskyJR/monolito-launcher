@@ -40,6 +40,8 @@ public sealed class Settings
     public int Volume { get; set; } = 60;
     public bool BootAnimation { get; set; } = true;
     public bool MinimizeOnPlay { get; set; } = true;
+    /// <summary>"Minimizar" vai para a bandeja, sem ficar na barra de tarefas. Quem já usava o padrão passa a ter isso.</summary>
+    public bool TrayOnPlay { get; set; } = true;
     public bool ReturnOnExit { get; set; } = true;
     public bool Autostart { get; set; }
     public bool OnlineArt { get; set; } = true;
@@ -50,6 +52,8 @@ public sealed class Settings
     public bool FreeGames { get; set; } = true;
     public bool LowBattery { get; set; } = true;
     public bool PadMouse { get; set; } = true;
+    public bool Rumble { get; set; } = true; // vibrar junto dos avisos
+    public bool StartInTray { get; set; } = true; // ligando o PC, começa escondido na bandeja
     public string GridDbKey { get; set; } = "";
     public string? Photo { get; set; }
     public string Color { get; set; } = "#1b56d6";
