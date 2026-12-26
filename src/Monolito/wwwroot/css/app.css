@@ -57,14 +57,30 @@ body.covered #home{opacity:0;transform:scale(.98);pointer-events:none}
 .haslauncher svg{display:block;width:100%;height:100%}
 #more{width:60px;height:60px;border-radius:50%;background:#ffffff24;letter-spacing:1px;font-size:14px;transition:transform .2s var(--ease),background .2s,color .2s}
 #play.focus,#more.focus{background:#fff;color:#111;transform:scale(1.05);box-shadow:0 0 0 3px #0008,0 0 0 6px #fff}
-#time{position:absolute;right:84px;bottom:150px;display:flex;gap:18px;align-items:center;min-width:250px;padding:18px 28px 18px 20px;border-radius:18px;background:linear-gradient(135deg,#161b2ae6,#0c0f18e6);border:1px solid #ffffff1f;box-shadow:0 14px 36px #0007}
+#time{position:absolute;right:84px;bottom:150px;display:grid;justify-items:end;text-align:right;text-shadow:0 2px 14px #000c}
+#time::before{content:"";width:44px;height:3px;border-radius:3px;background:var(--accent);margin-bottom:14px;box-shadow:0 0 14px var(--accent)}
 #time:empty{display:none}
-#time i{width:52px;height:52px;flex:none;border-radius:50%;background:var(--accent);display:grid;place-items:center}
-#time svg{width:26px;height:26px}
-#time div{display:grid}
-#time small{font-size:11px;letter-spacing:.16em;text-transform:uppercase;opacity:.6}
-#time b{font-size:28px;font-weight:600;line-height:1.15}
-#time span{font-size:13px;opacity:.6}
+#time small{font-size:12px;letter-spacing:.24em;text-transform:uppercase;opacity:.7}
+#time b{font-size:54px;font-weight:200;line-height:1.1;font-variant-numeric:tabular-nums;white-space:nowrap}
+#time u{text-decoration:none;font-size:20px;font-weight:600;opacity:.65;margin:0 10px 0 3px}
+#time u:last-child{margin-right:0}
+#time span{font-size:14px;opacity:.65}
+
+/* card de jogos grátis, no alto */
+#free{position:absolute;left:210px;top:24px;display:flex;align-items:center;gap:12px;height:56px;max-width:360px;padding:6px 20px 6px 6px;border-radius:14px;background:#0d1120cc;border:1px solid #ffffff24;text-align:left;transition:transform .15s var(--ease),background .15s}
+#free[hidden]{display:none}
+#free img[hidden]{display:none}
+#free img{width:76px;height:44px;object-fit:cover;border-radius:9px;flex:none}
+#free span{display:grid;min-width:0}
+#free small{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:#6fe3a4;font-weight:600}
+#free b{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#free.focus,body:not(.pad) #free:hover{background:#ffffff33;box-shadow:0 0 0 2px #fff;transform:scale(1.04)}
+.freelist .item img{width:128px;height:72px;object-fit:cover;border-radius:10px;margin-right:18px;flex:none}
+.freelist .item img+span{margin-right:auto}
+
+/* nome ao lado do avatar */
+#who{font-size:19px;font-weight:600;max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:-28px;text-shadow:0 1px 6px #0008;cursor:pointer}
+#who:empty{display:none}
 
 /* ---------- Telas sobrepostas ---------- */
 .ov{position:absolute;inset:0;animation:fade .22s ease}
@@ -272,6 +288,16 @@ input.field.searchbar{position:absolute;left:100px;top:122px;width:800px}
 .level.charging i.on{animation:blink 1.6s ease-in-out infinite}
 .ccnone{font-size:20px;opacity:.6;padding:30px}
 .cchint{font-size:13px;opacity:.5}
+.ccmedia{display:flex;align-items:center;gap:14px;width:540px;padding:12px 18px 12px 12px;border-radius:18px;background:#141926ee;border:1px solid #ffffff1f;pointer-events:auto}
+.ccmedia[hidden]{display:none}
+.ccmedia img{width:56px;height:56px;border-radius:10px;object-fit:cover;flex:none}
+.ccmedia img[hidden]{display:none}
+.ccmedia .about{flex:1;display:grid;min-width:0}
+.ccmedia strong,.ccmedia span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ccmedia strong{font-size:17px;font-weight:600}
+.ccmedia span{font-size:13px;opacity:.65}
+.mbtn{width:42px;height:42px;flex:none;border-radius:50%;background:#ffffff1f;font-size:15px;display:grid;place-items:center}
+.mbtn.focus,body:not(.pad) .mbtn:hover{background:#fff;color:#10131b}
 /* fora de foco tudo descansa; só esquecido na tela, o fundo continua */
 body.idle #bg .layer.on,body:is(.idle,.still) .tile.cur::before{animation-play-state:paused!important}
 /* durante o círculo é só preto: sem dicas nem versão por cima */
@@ -292,7 +318,7 @@ textarea.field{height:120px;flex:none;resize:none;padding:12px 22px;font:inherit
 textarea.field.focus,textarea.field:focus{border-color:#fff;background:#ffffff26}
 .osk .out{white-space:pre-wrap}
 .editor aside{width:400px;flex:none;display:flex;flex-direction:column;gap:14px}
-.preview{position:relative;height:430px;border-radius:22px;overflow:hidden;background:#141926;border:1px solid #ffffff1f;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:14px;padding:28px}
+.preview{isolation:isolate;position:relative;height:430px;border-radius:22px;overflow:hidden;background:#141926;border:1px solid #ffffff1f;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:14px;padding:28px}
 .preview .bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .preview::before{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#070a12 4%,#070a1200 70%);z-index:1}
 .preview>:not(.bg){position:relative;z-index:2}

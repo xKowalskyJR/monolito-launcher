@@ -34,6 +34,19 @@ public sealed class MainForm : Form
     private readonly System.Diagnostics.Stopwatch _sinceStart = new();
     private NotifyIcon? _tray;
     private Game? _playing; // o jogo que acabou de abrir
+    // aviso de pausa: conta de meio em meio minuto (assim o PC suspenso não soma)
+    private readonly System.Windows.Forms.Timer _break = new() { Interval = 30000 };
+    private int _breakTicks;
+    public BreakNotice? Notice { get; private set; }
+    public Controllers Pads => _controllers;
+    // controle como mouse: liga e desliga segurando Share fora do launcher
+    private PadMouse _mouse = new();
+    private readonly System.Windows.Forms.Timer _mouseTick = new() { Interval = 15 };
+    private readonly System.Windows.Forms.Timer _shareHold = new() { Interval = 1000 };
+    private bool _shareUsed;
+    private PadSnapshot _lastPad = new("ps", [], [0, 0], null, []);
+    private readonly HashSet<string> _lowWarned = [];
+    public bool MouseMode => _mouseTick.Enabled;
     public Store Store => _store;
     public CoreWebView2 Core => _web.CoreWebView2;
 
@@ -56,7 +69,7 @@ public sealed class MainForm : Form
         // no autoteste nada de fora interfere: nem foco, nem controle de verdade
         if (selfTest == null)
         {
-            Activated += (_, _) => { _controllers.Idle = false; Wake(); Remember(low: false); _web.Focus(); Send("active", new { on = true }); SendPad(_controllers.Snapshot()); };
+            Activated += (_, _) => { SetMouse(false); _controllers.Idle = false; Wake(); Remember(low: false); _web.Focus(); Send("active", new { on = true }); SendPad(_controllers.Snapshot()); };
             // Alt+Tab: avisa a tela para calar a musica e ignorar o controle
             Deactivate += (_, _) => { _controllers.Idle = true; Send("active", new { on = false }); Remember(low: true); };
             Listen();
@@ -66,6 +79,9 @@ public sealed class MainForm : Form
         _runner.Started += g => BeginInvoke(() => OnGameStarted(g));
         _runner.Exited += (g, minutes, interrupted) => BeginInvoke(() => OnGameExited(g, minutes, interrupted));
         _doze.Tick += async (_, _) => await DozeAsync();
+        _break.Tick += (_, _) => BreakTick();
+        _mouseTick.Tick += (_, _) => _mouse.Tick(_lastPad);
+        _shareHold.Tick += (_, _) => { _shareHold.Stop(); _shareUsed = true; SetMouse(!MouseMode); };
         _handoff.Tick += (_, _) =>
         {
             var seconds = _sinceStart.Elapsed.TotalSeconds;
@@ -83,7 +99,8 @@ public sealed class MainForm : Form
         _background = true;
         _psHold.Stop();
         _doze.Stop();
-        _controllers.Dispose();
+        // o controle só continua sendo lido se algum recurso precisar dele com o jogo aberto
+        if (!_store.Settings.LowBattery && !_store.Settings.PadMouse) _controllers.Dispose();
         WindowState = FormWindowState.Minimized;
         Hide();
         Controls.Remove(_web);
@@ -95,6 +112,7 @@ public sealed class MainForm : Form
     // abriram o launcher de novo com o jogo ainda rodando: monta a tela outra vez
     private async Task ReviveAsync()
     {
+        _controllers.Dispose();
         _controllers = new Controllers();
         if (_selfTest == null) Listen();
         await CreateWebAsync();
@@ -119,6 +137,18 @@ public sealed class MainForm : Form
             case "minimize": WindowState = FormWindowState.Minimized; break;
             case "tray": HideToTray(); break;
         }
+    }
+
+    public void BreakTick()
+    {
+        var every = _store.Settings.BreakMinutes;
+        if (every <= 0) return;
+        _breakTicks++;
+        if (_breakTicks % (every * 2) != 0) return;
+        Notice?.Close();
+        Notice = new BreakNotice(_breakTicks / 2);
+        Notice.Show();
+        if (_selfTest == null) System.Media.SystemSounds.Asterisk.Play();
     }
 
     private void HideToTray()
@@ -198,13 +228,53 @@ public sealed class MainForm : Form
 
     private void OnPad(PadSnapshot pad)
     {
+        _lastPad = pad;
+        BatteryCheck(pad.Pads);
         if (GetForegroundWindow() == Handle)
         {
             _psHold.Stop();
+            _shareHold.Stop();
             SendPad(pad);
+            return;
         }
-        else if (!pad.Buttons.Contains(16)) _psHold.Stop();
+        ShareCheck(pad);
+        if (_background || !pad.Buttons.Contains(16)) _psHold.Stop();
         else if (!_psHold.Enabled) _psHold.Start();
+    }
+
+    public void ShareCheck(PadSnapshot pad)
+    {
+        if (!pad.Buttons.Contains(8)) { _shareHold.Stop(); _shareUsed = false; }
+        else if (_store.Settings.PadMouse && _runner.Running == null && !_shareUsed && !_shareHold.Enabled) _shareHold.Start();
+    }
+
+    public void SetMouse(bool on)
+    {
+        if (on == MouseMode) return;
+        _mouseTick.Enabled = on;
+        _controllers.Idle = !on; // o mouse precisa de leitura rápida
+        _mouse.Release();
+        if (!IsHandleCreated || Disposing || IsDisposed) return;
+        if (on) ShowNotice("Controle como mouse: ligado", "Xis clica, bolinha é o botão direito. Share desliga.");
+        else if (GetForegroundWindow() != Handle) ShowNotice("Controle como mouse: desligado", "Segure Share para ligar de novo.");
+    }
+
+    public void BatteryCheck(PadDevice[] pads)
+    {
+        foreach (var pad in pads)
+        {
+            var key = pad.Serial ?? pad.Key;
+            if (pad.Charging || pad.Battery > 25) _lowWarned.Remove(key);
+            else if (_store.Settings.LowBattery && pad.Wireless && pad.Battery <= 15 && _lowWarned.Add(key))
+                ShowNotice($"Controle com {pad.Battery}% de bateria", "Ligue o cabo para não desligar no meio.");
+        }
+    }
+
+    private void ShowNotice(string message, string detail)
+    {
+        Notice?.Close();
+        Notice = new BreakNotice(message, detail);
+        Notice.Show();
     }
 
     public void SendPad(PadSnapshot pad) => Send("pad", pad);
@@ -332,6 +402,56 @@ public sealed class MainForm : Form
             case "saveGame":
                 var saved = _store.Upsert(data.Deserialize<Game>(Store.Json)!);
                 return new { games = _store.Visible, id = saved.Id };
+            case "padLight":
+                if (_store.Settings.PadLight)
+                {
+                    var shownGame = _store.Find(Field("id"));
+                    _controllers.SetLight(shownGame != null ? PadLight.Of(shownGame, _store.ArtDir) : ColorTranslator.FromHtml(_store.Settings.Color));
+                }
+                return new { };
+            case "setPlaytime":
+                var timed = Target();
+                if (timed.Source != "manual") throw new InvalidOperationException("As horas deste jogo vêm da loja.");
+                timed.PlayMinutes = Math.Clamp(data.GetProperty("minutes").GetInt32(), 0, 60 * 100000);
+                _store.SaveGames();
+                return Games();
+            case "freeGames":
+                if (!_store.Settings.FreeGames || _selfTest != null) return new { games = Array.Empty<FreeGame>() };
+                return new { games = await FreeGames.FetchAsync() };
+            case "media":
+                return new { track = _selfTest == null ? await NowPlaying.GetAsync() : null };
+            case "mediaControl":
+                if (_selfTest == null) await NowPlaying.ControlAsync(Field("action"));
+                return new { };
+            case "exportBackup":
+                await Task.Yield();
+                using (var save = new SaveFileDialog { Filter = "Backup do Monólito|*.zip", FileName = $"monolito-backup-{DateTime.Now:yyyy-MM-dd}.zip" })
+                {
+                    var chosenFile = save.ShowDialog(this) == DialogResult.OK ? save.FileName : null;
+                    _web.Focus();
+                    if (chosenFile == null) return new { saved = false };
+                    Backup.Export(_store, chosenFile);
+                    return new { saved = true };
+                }
+            case "pickBackup":
+                await Task.Yield();
+                using (var open = new OpenFileDialog { Filter = "Backup do Monólito|*.zip", CheckFileExists = true })
+                {
+                    var picked = open.ShowDialog(this) == DialogResult.OK ? open.FileName : null;
+                    _web.Focus();
+                    return new { path = picked };
+                }
+            case "importBackup":
+                if (_runner.Running != null) throw new InvalidOperationException("Feche o jogo antes de importar.");
+                Backup.Import(_store, Field("path"));
+                return new { };
+            case "openStore":
+                var page = Field("url");
+                // só páginas da própria loja
+                if (!page.StartsWith("https://store.epicgames.com/", StringComparison.Ordinal))
+                    throw new InvalidOperationException("Endereço inválido.");
+                if (_selfTest == null) GameRunner.Open(page);
+                return new { };
             case "deleteGame":
                 var doomed = Target();
                 if (doomed.Source != "manual") doomed.Hidden = true;
@@ -509,6 +629,10 @@ public sealed class MainForm : Form
     private void OnGameStarted(Game game)
     {
         _playing = game;
+        SetMouse(false);
+        _breakTicks = 0;
+        _break.Start();
+        if (_store.Settings.PadLight) _controllers.SetLight(PadLight.Of(game, _store.ArtDir));
         Send("gameStarted", new { id = game.Id });
         _sinceStart.Restart();
         _handoff.Start();
@@ -523,6 +647,8 @@ public sealed class MainForm : Form
             _ = ProcessLauncher.RunCommandAsync(game.PostCommand, FolderForCommands(game));
         _handoff.Stop();
         if (interrupted) return; // outro jogo foi aberto por cima: só guarda o tempo
+        _break.Stop();
+        Notice?.Close();
         if (_background)
         {
             // o tempo está salvo: agora fecha de verdade (no autoteste só anota o pedido)
@@ -567,6 +693,11 @@ public sealed class MainForm : Form
     {
         UnregisterHotKey(Handle, 1);
         _tray?.Dispose();
+        _mouse.Release();
+        _mouseTick.Dispose();
+        _shareHold.Dispose();
+        _break.Dispose();
+        Notice?.Dispose();
         _controllers.Dispose();
         base.OnFormClosed(e);
     }

@@ -128,8 +128,17 @@ function setBackground(item) {
 }
 
 let shownKey = '';
+// a luz do controle acompanha o jogo selecionado (espera parar de passar pela fileira)
+let lightTimer, lightId;
+function padLight(id) {
+  if (id === lightId) return;
+  lightId = id;
+  clearTimeout(lightTimer);
+  lightTimer = setTimeout(() => Bridge.call('padLight', { id }).catch(() => {}), 250);
+}
 function renderHero() {
   const item = current();
+  padLight(item.id || '');
   const key = JSON.stringify([item.id || item.special, item.title, item.logo, item.playMinutes, item.lastPlayed, state.running === item.id, !!item.launcherPath]);
   setBackground(item);
   if (key === shownKey) return;
@@ -163,17 +172,60 @@ function renderHero() {
   const time = $('#time');
   time.textContent = '';
   if (!item.special && item.playMinutes) {
-    const badge = el('i'), info = el('div');
-    badge.innerHTML = icon('clock');
-    info.append(el('small', '', 'Tempo jogado'), el('b', '', playtime(item.playMinutes)));
-    if (item.lastPlayed) info.append(el('span', '', 'Jogado ' + since(item.lastPlayed)));
-    time.append(badge, info);
+    const total = el('b'), hours = Math.floor(item.playMinutes / 60), minutes = item.playMinutes % 60;
+    const part = (value, unit) => total.append(String(value), el('u', '', unit));
+    if (hours) part(hours.toLocaleString('pt-BR'), 'h');
+    if (minutes || !hours) part(minutes, 'min');
+    time.append(el('small', '', 'Tempo jogado'), total);
+    if (item.lastPlayed) time.append(el('span', '', 'Jogado ' + since(item.lastPlayed)));
   }
 
   for (const node of [$('#rowtitle'), $('#hero')]) { node.classList.remove('in'); void node.offsetWidth; node.classList.add('in'); }
 }
 
-const topButtons = () => [...document.querySelectorAll('.ticon')];
+const topButtons = () => [...document.querySelectorAll('#free:not([hidden]), .ticon')];
+
+/* ---------- Jogos grátis ---------- */
+let freeGames = [];
+const freeUntil = g => 'até ' + new Date(g.until).toLocaleDateString('pt-BR', { day: 'numeric', month: 'long' });
+function showFree(games) {
+  freeGames = games;
+  const card = $('#free'), first = games[0];
+  card.hidden = !first;
+  if (first) {
+    const img = card.querySelector('img');
+    img.hidden = !first.image;
+    img.onerror = () => img.hidden = true;
+    if (first.image) img.src = first.image;
+    card.querySelector('b').textContent = games.length > 1 ? `${first.title} +${games.length - 1}` : first.title;
+  }
+  state.topIndex = Math.min(state.topIndex, topButtons().length - 1);
+  render();
+}
+async function loadFree() {
+  const r = await Bridge.call('freeGames').catch(() => null); // sem internet: fica como está
+  if (r) showFree(r.games);
+}
+function openFree() {
+  const ov = openOverlay({ hints: [['ok', 'Resgatar'], ['back', 'Voltar']] });
+  ov.root.append(el('h2', '', 'De graça na Epic'));
+  const panel = el('div', 'scroll panel freelist');
+  ov.root.append(panel);
+  let first;
+  for (const g of freeGames) {
+    const row = item(ov, panel, g.title, [g.price && 'de ' + g.price, freeUntil(g)].filter(Boolean).join(' · '), () => {
+      ask('openStore', { url: g.url });
+      toast('Abrindo a loja para resgatar');
+    });
+    const img = el('img');
+    img.src = g.image;
+    img.onerror = () => img.remove();
+    row.prepend(img);
+    first ||= row;
+  }
+  panel.append(el('p', 'hint', 'O resgate é feito na página da loja, com a sua conta.'));
+  setFocus(ov, first, true);
+}
 
 function render() {
   layoutRow();
@@ -637,12 +689,24 @@ function openEditor(original) {
     ov.hasLauncher = () => hasLauncher;
   }
 
+  // horas só dos jogos adicionados à mão: os da Steam e Epic vêm da loja
+  const before = original?.playMinutes || 0;
+  let hours = String(Math.floor(before / 60)), minutes = String(before % 60);
+  if (original && !imported) {
+    section('Tempo jogado');
+    const digits = v => v.replace(/\D/g, '').slice(0, 5);
+    const h = textField(ov, form, 'Horas', hours, v => h.value = hours = digits(v));
+    const m = textField(ov, form, 'Minutos', minutes, v => m.value = minutes = digits(v));
+  }
+  const newTime = () => Number(hours || 0) * 60 + Math.min(59, Number(minutes || 0));
+
   fold(ov, form, 'Opções avançadas', false, box => advancedFields(ov, box, g, imported));
 
   section('Imagens');
   covers = coverPicker(ov, form, g, draw);
   form.append(covers.picks);
 
+  let sure = false; // já confirmou a mudança de horas
   const save = async () => {
     g.title = g.title.trim();
     if (!g.title) return toast('Digite o nome');
@@ -651,7 +715,14 @@ function openEditor(original) {
     if (bad) return toast(`Variável sem “=”: ${bad}`);
     if (ov.hasLauncher && !ov.hasLauncher()) g.launcherPath = g.launcherArgs = null;
     else if (ov.hasLauncher && !g.launcherPath?.trim()) return toast('Escolha o arquivo do launcher');
-    const r = await Bridge.call('saveGame', g);
+    const time = original && !imported ? newTime() : before;
+    if (time !== before && !sure) {
+      const spell = t => playtime(t) || '0m';
+      return confirmBox(`Deseja mesmo alterar o tempo jogado de ${spell(before)} para ${spell(time)}?`, 'Alterar', () => { sure = true; save(); });
+    }
+    let r = await Bridge.call('saveGame', g);
+    if (time !== before) r = { ...r, ...await Bridge.call('setPlaytime', { id: r.id, minutes: time }) };
+    sure = false;
     closeOverlay(ov);
     refresh(r.games);
     toast(original ? 'Salvo' : `${g.title} cadastrado`);
@@ -857,6 +928,17 @@ function openSettings() {
     play.value_.textContent = modes[next];
     commit();
   });
+  const breaks = [0, 30, 60, 90, 120, 180];
+  const every = m => !m ? 'Desligado' : 'a cada ' + (m < 60 ? m + ' min' : String(m / 60).replace('.', ',') + ' h');
+  const pause = item(ov, panel, 'Lembrete de pausa', every(s.breakMinutes), () => {
+    s.breakMinutes = breaks[(breaks.indexOf(s.breakMinutes) + 1) % breaks.length];
+    pause.value_.textContent = every(s.breakMinutes);
+    commit();
+  });
+  toggle('Luz do controle na cor do jogo', 'padLight').addEventListener('click', () => { lightId = null; setTimeout(() => padLight(current().id || ''), 100); });
+  toggle('Mostrar jogos grátis da Epic', 'freeGames').addEventListener('click', () => setTimeout(loadFree, 300));
+  toggle('Aviso de bateria fraca do controle', 'lowBattery');
+  toggle('Controle como mouse (segure Share fora do launcher)', 'padMouse');
   toggle('Sons de navegação', 'sounds');
   toggle('Música ambiente', 'music');
   const vol = item(ov, panel, 'Volume', s.volume + '%', () => {
@@ -883,6 +965,17 @@ function openSettings() {
     const r = await Bridge.call('rescan');
     refresh(r.games);
     toast(r.added ? `${r.added} jogo(s) novo(s)` : 'Nenhum jogo novo');
+  });
+  item(ov, panel, 'Salvar backup', 'biblioteca, horas, capas e perfil', async () => {
+    const r = await ask('exportBackup');
+    if (r?.saved) toast('Backup salvo');
+  });
+  item(ov, panel, 'Restaurar backup', '', async () => {
+    const r = await ask('pickBackup');
+    // um backup pode trazer comandos que rodam ao abrir o jogo: por isso o aviso
+    if (r?.path) confirmBox('Trocar sua biblioteca, horas e perfil pelos deste arquivo? Só use um backup que você mesmo salvou.', 'Restaurar', async () => {
+      if (await ask('importBackup', { path: r.path })) location.reload();
+    });
   });
   item(ov, panel, 'Versão', state.version, () => {});
   setFocus(ov, first, true);
@@ -1290,7 +1383,9 @@ function openControl() {
   const bar = el('div', 'cc'), status = el('div', 'ccinfo');
   const day = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
   const cards = el('div', 'ccpads');
-  status.append(el('span', 'ccday', day[0].toUpperCase() + day.slice(1)), cards, el('small', 'cchint', 'Deslize para baixo no touchpad para fechar'));
+  const media = el('div', 'ccmedia');
+  media.hidden = true;
+  status.append(el('span', 'ccday', day[0].toUpperCase() + day.slice(1)), cards, media, el('small', 'cchint', 'Deslize para baixo no touchpad para fechar'));
   ov.root.append(bar, status);
   // redesenha só quando muda: cabo, Bluetooth ou bateria, com a tela aberta
   let shown;
@@ -1304,6 +1399,7 @@ function openControl() {
     if (!pads.length) cards.append(el('p', 'ccnone', 'Nenhum controle conectado'));
   };
   ov.pads();
+  mediaCard(ov, media);
   const playing = state.games.find(g => g.id === state.running);
   const button = (name, label, action) => {
     const b = el('button', 'ccb');
@@ -1329,6 +1425,35 @@ function openControl() {
   button('power', 'Desligar', () => confirmBox('Desligar o computador?', 'Desligar', () => Bridge.call('power', { action: 'shutdown' })));
   button('close', 'Fechar launcher', () => Bridge.call('exit'));
   setFocus(ov, resume || desktop, true);
+}
+
+// o que está tocando no Windows: aparece só quando há algo, e acompanha a troca de música
+function mediaCard(ov, box) {
+  const art = el('img'), text = el('div', 'about'), title = el('strong'), sub = el('span');
+  text.append(title, sub);
+  box.append(art, text);
+  const show = track => {
+    box.hidden = !track;
+    if (!track) return;
+    title.textContent = track.title;
+    sub.textContent = [track.artist, track.app].filter(Boolean).join(' · ');
+    art.hidden = !track.art;
+    if (track.art && art.src !== track.art) art.src = track.art;
+    toggle.textContent = track.playing ? '❚❚' : '▶';
+  };
+  const update = () => Bridge.call('media').then(r => show(r.track)).catch(() => {});
+  const button = (label, action, name) => {
+    const b = el('button', 'mbtn', label);
+    b.title = name;
+    box.append(focusable(ov, b, () => { Sound.play('select'); ask('mediaControl', { action }).then(() => setTimeout(update, 400)); }));
+    return b;
+  };
+  button('⏮', 'prev', 'Anterior');
+  const toggle = button('▶', 'toggle', 'Tocar ou pausar');
+  button('⏭', 'next', 'Próxima');
+  ov.media = show;
+  update();
+  const timer = setInterval(() => box.isConnected ? update() : clearInterval(timer), 2000);
 }
 
 /* ---------- Comandos (teclado, controle) ---------- */
@@ -1383,7 +1508,7 @@ function command(cmd) {
   if (state.zone === 'row') {
     if (cmd === 'left') state.index = Math.max(0, state.index - 1);
     if (cmd === 'right') state.index = Math.min(items.length - 1, state.index + 1);
-    if (cmd === 'up') { state.zone = 'top'; state.topIndex = 0; }
+    if (cmd === 'up') { state.zone = 'top'; state.topIndex = topButtons().findIndex(b => b.dataset.act === 'search'); }
     if (cmd === 'down') { state.zone = 'actions'; state.actIndex = 0; }
     if (cmd === 'ok') return activate(now);
     if (cmd === 'back') state.index = firstIndex();
@@ -1435,6 +1560,7 @@ function renderHints() {
 /* ---------- Início do programa ---------- */
 function applySettings() {
   paintAvatar($('#avatar'));
+  $('#who').textContent = state.settings.name || '';
   document.documentElement.style.setProperty('--accent', state.settings.color);
   Sound.configure(state.settings);
 }
@@ -1464,6 +1590,8 @@ async function start() {
   document.querySelector('[data-act=settings]').innerHTML = icon('settings');
   document.querySelector('[data-act=control]').innerHTML = icon('power');
   document.querySelectorAll('.ticon').forEach(b => b.onclick = () => { Sound.play('open'); ({ search: openSearch, settings: openSettings, control: openControl, profile: openProfile })[b.dataset.act](); });
+  $('#who').onclick = () => { Sound.play('open'); openProfile(); };
+  $('#free').onclick = () => { Sound.play('open'); openFree(); };
   $('#play').onclick = () => activate(current());
   $('#more').onclick = () => openOptions(current());
 
@@ -1495,5 +1623,7 @@ async function start() {
     if (game && d.minutes) toast(`Você jogou ${game.title} por ${playtime(d.minutes)}`);
   });
   Bridge.on('toast', d => toast(d.text));
+  loadFree();
+  setInterval(loadFree, 3 * 3600e3);
   window.appReady = true;
 }

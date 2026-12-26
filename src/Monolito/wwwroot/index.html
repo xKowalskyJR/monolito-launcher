@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://art.monolito https://*.steamstatic.com https://*.steamgriddb.com https://*.playstation.net https://store.playstation.com; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://art.monolito https://*.steamstatic.com https://*.steamgriddb.com https://*.playstation.net https://store.playstation.com https://*.epicgames.com; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>Monólito</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="css/app.css">
@@ -14,11 +14,13 @@
   <section id="home">
     <header id="top">
       <h1 id="brand">Jogos</h1>
+      <button id="free" hidden><img alt=""><span><small>Grátis na Epic</small><b></b></span></button>
       <div id="topicons">
         <button class="ticon" data-act="search" title="Buscar"></button>
         <button class="ticon" data-act="settings" title="Configurações"></button>
         <button class="ticon" data-act="control" title="Central de controle"></button>
         <button class="ticon" data-act="profile" id="avatar" title="Perfil"></button>
+        <span id="who"></span>
         <span id="clock"></span>
       </div>
     </header>

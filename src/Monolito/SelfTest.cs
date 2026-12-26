@@ -231,6 +231,12 @@ public sealed class SelfTest(MainForm form, string output)
         _report.AppendLine($"     medida: tela pronta em {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds:0} ms");
         // espera as capas que vêm da internet
         await Task.Delay(6000);
+        if (Environment.GetEnvironmentVariable("MONOLITO_SO") == "novidades")
+        {
+            await NewScreens();
+            File.WriteAllText(Path.Combine(output, "report.txt"), _report.ToString());
+            Environment.Exit(_errors.Count == 0 && !_report.ToString().Contains("FALHA") ? 0 : 1);
+        }
         if (Environment.GetEnvironmentVariable("MONOLITO_SO") == "central")
         {
             await CentralScreen();
@@ -371,7 +377,7 @@ public sealed class SelfTest(MainForm form, string output)
 
         await Js($"state.device = 'key'; openEditor(state.games.find(g => g.id === '{mine.Id}'))");
         await Task.Delay(700);
-        Check("editar: mostra os campos do launcher e a prévia", await True("document.querySelectorAll('.editor input.field').length === 6 && document.querySelector('.preview strong').textContent === 'Com launcher'"));
+        Check("editar: mostra os campos do launcher e a prévia", await True("document.querySelectorAll('.editor input.field').length === 8 && document.querySelector('.preview strong').textContent === 'Com launcher'"));
         await Shot("09a-editar");
         await Press("right", "right", "right");
         Check("editar: direita chega no Salvar", await True("document.querySelector('.editor .group .item.focus')"));
@@ -595,11 +601,176 @@ public sealed class SelfTest(MainForm form, string output)
         await Pad([]);
         Check("touchpad: deslizar para baixo vai ao botão Jogar", await True("state.zone === 'actions'"));
         await CentralScreen();
+        await NewScreens();
         await Js("Bridge.emit('active', { on: false })");
         await Tap(15);
         Check("controle: ignorado quando o launcher está sem foco (Alt+Tab)", await True("state.index === 0"));
         await Js("Bridge.emit('active', { on: true }); state.device = 'key'; renderHints()");
         Check("janela sem borda e não fica por cima de outras (Alt+Tab livre)", !form.TopMost && form.FormBorderStyle == FormBorderStyle.None);
+    }
+
+    private async Task NewScreens()
+    {
+        // luz do controle: posição da cor em cada tipo de relatório e cor tirada da capa
+        var usb = PadLight.Report(true, false, Color.FromArgb(10, 20, 30), 48);
+        var air = PadLight.Report(true, true, Color.FromArgb(10, 20, 30), 547);
+        var four = PadLight.Report(false, false, Color.FromArgb(10, 20, 30), 32);
+        Check("luz: cor no lugar certo (cabo, Bluetooth e DualShock 4)",
+            usb[0] == 2 && usb[2] == 4 && usb[45] == 10 && usb[46] == 20 && usb[47] == 30
+            && air.Length == 547 && air[0] == 0x31 && air[47] == 10 && air[49] == 30 && BitConverter.ToUInt32(air, 74) != 0
+            && four[0] == 5 && four[6] == 10 && four[8] == 30);
+        using (var red = new Bitmap(64, 64))
+        {
+            using (var g = Graphics.FromImage(red)) g.Clear(Color.FromArgb(150, 20, 20));
+            var color = PadLight.Dominant(red)!.Value;
+            Check("luz: capa vermelha acende vermelho", color.R == 255 && color.G < 60 && color.B < 60);
+        }
+        using (var controllers = new Controllers())
+        {
+            controllers.Start();
+            await Task.Delay(1500);
+            var sony = controllers.Snapshot().Pads.Count(p => p.Kind == "ps");
+            controllers.SetLight(Color.FromArgb(0, 255, 90));
+            await Task.Delay(1200);
+            _report.AppendLine($"     luz: {sony} controle(s) Sony ligados, {controllers.Lit} acesso(s) aceitaram a cor");
+            if (sony > 0) Check("luz: o controle aceitou a cor", controllers.Lit > 0);
+        }
+
+        // lembrete de pausa: aparece na hora certa, sem roubar o foco, mesmo sem tela
+        form.Store.Settings.BreakMinutes = 30;
+        for (var i = 0; i < 59; i++) form.BreakTick();
+        var early = form.Notice == null;
+        form.BreakTick();
+        Check("pausa: aviso só ao completar o tempo", early && form.Notice is { Visible: true } && form.Notice.Message == "Você está há 30 minutos jogando");
+        await Task.Delay(500);
+        if (form.Notice != null)
+        {
+            using var picture = new Bitmap(form.Notice.Width, form.Notice.Height);
+            form.Notice.DrawToBitmap(picture, new Rectangle(Point.Empty, picture.Size));
+            picture.Save(Path.Combine(output, "n1-aviso-de-pausa.png"));
+            form.Notice.Close();
+        }
+        Check("pausa: texto em horas", BreakNotice.Text_(120) == "Você está há 2 horas jogando" && BreakNotice.Text_(90) == "Você está há 1 hora e 30 minutos jogando");
+
+        // jogos grátis: só o que está com 100% de desconto agora
+        var now = DateTimeOffset.UtcNow;
+        object Offer(string title, int percent, int from, int to, string slug) => new
+        {
+            title, productSlug = slug, keyImages = Array.Empty<object>(),
+            price = new { totalPrice = new { fmtPrice = new { originalPrice = "R$ 59,90" } } },
+            promotions = new { promotionalOffers = new[] { new { promotionalOffers = new[] { new {
+                startDate = now.AddDays(from).ToString("o"), endDate = now.AddDays(to).ToString("o"),
+                discountSetting = new { discountPercentage = percent } } } } } },
+        };
+        var elements = new[] { Offer("De graça", 0, -1, 3, "de-graca"), Offer("Com desconto", 50, -1, 3, "x"), Offer("Semana que vem", 0, 2, 9, "y") };
+        var list = FreeGames.Parse(System.Text.Json.JsonSerializer.Serialize(new { data = new { Catalog = new { searchStore = new { elements } } } }), now);
+        Check("grátis: entra só o que está de graça agora", list.Count == 1 && list[0].Title == "De graça" && list[0].Url.EndsWith("/p/de-graca") && list[0].Price == "R$ 59,90");
+
+        await Js("showFree([{ title: 'Jogo grátis de teste', image: '', url: 'https://store.epicgames.com/pt-BR/p/x', until: new Date(Date.now() + 3e8).toISOString(), price: 'R$ 59,90' }]); state.zone = 'row'; state.index = 0; render()");
+        await Press("up");
+        var first = await True("topButtons()[state.topIndex].dataset.act === 'search'");
+        await Press("left");
+        Check("grátis: card no alto, alcançado com o controle", first && await True("document.querySelector('#free.focus') && !document.querySelector('#free').hidden"));
+        Check("perfil: nome ao lado da foto", await True("document.querySelector('#who').textContent === state.settings.name && document.querySelector('#who').offsetWidth > 0"));
+
+        // tempo jogado: card novo e alteração com confirmação
+        await Js("Bridge.call('saveGame', { title: 'Jogo de horas', type: 'game', source: 'manual', path: 'C:/nao-existe.exe' }).then(r => { refresh(r.games); window.made = r.id; })");
+        await WaitFor("window.made", 5);
+        var game = form.Store.Visible.First(g => g.Title == "Jogo de horas");
+        game.PlayMinutes = 72;
+        game.LastPlayed = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        await Js("Bridge.call('rescan').then(r => { refresh(r.games); state.zone = 'row'; state.index = homeItems().findIndex(x => x.id === window.made); render(); })");
+        Check("tempo jogado: card mostra 1h 12min", await WaitFor("document.querySelector('#time b')?.textContent === '1h12min' && /Jogado hoje/.test(document.querySelector('#time').textContent)", 5));
+        await Shot("n2-inicio");
+        await Js("document.querySelector('#free').click()");
+        Check("grátis: lista para resgatar", await WaitFor("document.querySelector('.freelist .item')?.textContent.includes('de R$ 59,90')", 3));
+        await Shot("n3-gratis");
+        await Press("back");
+        await Task.Delay(500);
+        await Js("openEditor(state.games.find(g => g.id === window.made))");
+        await Task.Delay(500);
+        const string Field = "[...document.querySelectorAll('.editor .lbl')].find(l => l.textContent === '{0}').nextElementSibling";
+        await Js($"var f = {string.Format(Field, "Horas")}; f.value = '25'; f.oninput(); f.scrollIntoView({{ block: 'center' }})");
+        await Shot("n4-editar-horas");
+        await Js("overlays.at(-1).finish()");
+        Check("horas: pergunta antes de alterar", await WaitFor("/de 1h 12m para 25h 12m/.test(document.querySelector('.dialog p')?.textContent)", 3) && game.PlayMinutes == 72);
+        await Shot("n5-confirmar");
+        await Press("ok"); // o foco começa em Cancelar
+        await Task.Delay(500);
+        Check("horas: cancelar não muda nada", game.PlayMinutes == 72 && await True("!!document.querySelector('.editor')"));
+        await Js("overlays.at(-1).finish()");
+        await WaitFor("document.querySelector('.dialog .danger')", 3);
+        await Js("document.querySelector('.dialog .danger').click()");
+        Check("horas: confirmar grava o novo tempo", await WaitFor("!overlays.length", 5) && game.PlayMinutes == 25 * 60 + 12);
+        // bateria fraca: só sem fio, uma vez, e avisa de novo depois de carregar
+        form.Notice?.Close();
+        PadDevice Pad1(int battery, bool wireless, bool charging) => new("bat", "ps", "DualSense") { Battery = battery, Wireless = wireless, Charging = charging };
+        form.BatteryCheck([Pad1(5, false, true)]);
+        var quiet = form.Notice is not { Visible: true };
+        form.BatteryCheck([Pad1(15, true, false)]);
+        var warned = form.Notice is { Visible: true } && form.Notice.Message == "Controle com 15% de bateria";
+        form.Notice?.Close();
+        form.BatteryCheck([Pad1(5, true, false)]);
+        var once = form.Notice is not { Visible: true };
+        form.BatteryCheck([Pad1(55, false, true)]);
+        form.BatteryCheck([Pad1(15, true, false)]);
+        Check("bateria: avisa sem fio, uma vez, e de novo depois de carregar", quiet && warned && once && form.Notice is { Visible: true });
+        form.Notice?.Close();
+
+        // controle como mouse: os comandos gerados (sem mexer no mouse de verdade)
+        var sent = new List<(uint Flags, int X, int Y, int Data)>();
+        var mouse = new PadMouse((f, x, y, d) => sent.Add((f, x, y, d)));
+        PadSnapshot With(int[] buttons, double x = 0) => new("ps", buttons, [x, 0], null, []);
+        mouse.Tick(With([0]));
+        var held = sent.Count == 0; // já apertado ao ligar não clica
+        mouse.Tick(With([]));
+        mouse.Tick(With([0], 1));
+        mouse.Tick(With([], 0));
+        mouse.Tick(With([13]));
+        Check("mouse: clique, movimento e rolagem", held && sent.SequenceEqual([(2u, 0, 0, 0), (1u, 20, 0, 0), (4u, 0, 0, 0), (0x800u, 0, 0, -120)]));
+        sent.Clear();
+        mouse.Tick(With([1]));
+        mouse.Release();
+        Check("mouse: desligar solta o botão preso", sent.SequenceEqual([(8u, 0, 0, 0), (0x10u, 0, 0, 0)]));
+        form.Store.Settings.PadMouse = true;
+        form.ShareCheck(With([8]));
+        Check("mouse: liga segurando Share", await Until(() => form.MouseMode, 3));
+        form.SetMouse(false);
+        form.Notice?.Close();
+
+        // o que está tocando
+        var real = await NowPlaying.GetAsync();
+        _report.AppendLine("     tocando agora no Windows: " + (real == null ? "nada" : "algo (lido sem erro)"));
+        await Press("control");
+        await Js("overlays.at(-1).media({ title: 'Música de teste', artist: 'Banda', app: 'Spotify', playing: true, art: null })");
+        Check("tocando: cartão na tela do PS com os três botões", await True("!document.querySelector('.ccmedia').hidden && document.querySelectorAll('.mbtn').length === 3 && /Banda · Spotify/.test(document.querySelector('.ccmedia').textContent)"));
+        await Shot("n7-tocando");
+        await Press("back");
+        await Task.Delay(500);
+
+        // backup: ida e volta, sem a chave pessoal e recusando arquivo estranho
+        var zipFile = Path.Combine(output, "backup.zip");
+        var keyBefore = form.Store.Settings.GridDbKey;
+        form.Store.Settings.GridDbKey = "segredo";
+        Backup.Export(form.Store, zipFile);
+        var other = new Store(Path.Combine(output, "restaurado"));
+        Backup.Import(other, zipFile);
+        Check("backup: leva jogos e horas, sem a chave", other.Games.Count == form.Store.Games.Count
+            && other.Games.Any(g => g.Title == "Jogo de horas" && g.PlayMinutes == 25 * 60 + 12) && other.Settings.GridDbKey == "");
+        form.Store.Settings.GridDbKey = keyBefore;
+        var junk = Path.Combine(output, "estranho.zip");
+        File.WriteAllText(junk, "isto não é um zip");
+        var refused = false;
+        try { Backup.Import(other, junk); }
+        catch (InvalidOperationException) { refused = true; }
+        Check("backup: recusa arquivo que não é do Monólito", refused && other.Games.Count == form.Store.Games.Count);
+
+        await Js("openSettings()");
+        await Task.Delay(400);
+        Check("configurações: pausa, luz e grátis", await True("['Lembrete de pausa','Luz do controle na cor do jogo','Mostrar jogos grátis da Epic'].every(t => [...document.querySelectorAll('.panel .item')].some(i => i.textContent.startsWith(t)))"));
+        await Shot("n6-configuracoes");
+        await Press("back");
+        await Task.Delay(500);
     }
 
     private async Task CentralScreen()

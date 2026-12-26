@@ -45,6 +45,11 @@ public sealed class Settings
     public bool OnlineArt { get; set; } = true;
     public bool CheckUpdates { get; set; } = true;
     public bool CloseOnPlay { get; set; }
+    public bool PadLight { get; set; } = true;
+    public int BreakMinutes { get; set; } = 120; // 0 = sem aviso de pausa
+    public bool FreeGames { get; set; } = true;
+    public bool LowBattery { get; set; } = true;
+    public bool PadMouse { get; set; } = true;
     public string GridDbKey { get; set; } = "";
     public string? Photo { get; set; }
     public string Color { get; set; } = "#1b56d6";
@@ -98,6 +103,15 @@ public sealed class Store
     }
 
     public void SaveGames() => Write(_libraryFile, Games);
+    /// <summary>Troca tudo de uma vez (importar backup).</summary>
+    public void Replace(List<Game> games, Settings settings)
+    {
+        Games = games;
+        Settings = settings;
+        SaveGames();
+        SaveSettings();
+        FirstRun = false;
+    }
     public void SaveSettings() => Write(_settingsFile, Settings);
 
     public IEnumerable<Game> Visible => Games.Where(g => !g.Missing && g.Type == "game"); // atalhos de mídia antigos ficam guardados, sem aparecer

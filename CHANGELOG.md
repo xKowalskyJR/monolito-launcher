@@ -1,5 +1,17 @@
 # Versões
 
+## v1.12.0
+- A luz do DualSense e do DualShock 4 fica na cor do jogo selecionado.
+- Lembrete de pausa depois de um tempo jogando, mesmo com o launcher em segundo plano.
+- Card no alto com o que está de graça na Epic.
+- Tempo jogado com visual novo, e dá para corrigir as horas dos jogos adicionados à mão.
+- O nome aparece ao lado da foto do perfil.
+- Aviso de bateria fraca do controle sem fio.
+- Controle como mouse: segure Share fora do launcher.
+- A tela do botão PS mostra o que está tocando, com pausar e pular.
+- Backup da biblioteca, horas, capas e perfil, para salvar e restaurar.
+- O aviso de confirmação não fica mais atrás da prévia na tela de editar.
+
 ## v1.11.0
 - Tela do botão PS refeita, com o controle em destaque e a bateria atualizando na hora.
 - Deslizar para baixo no touchpad fecha essa tela.
