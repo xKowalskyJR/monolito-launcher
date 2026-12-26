@@ -348,6 +348,16 @@ public sealed class SelfTest(MainForm form, string output)
         var content = Path.Combine(output, "pacote");
         Directory.CreateDirectory(content);
         File.Copy(Environment.ProcessPath!, Path.Combine(content, "Monolito.exe"), true);
+        Release? Pick(params string[] names) => Releases.Parse(JsonSerializer.Serialize(new
+        {
+            tag_name = "v9.8.7",
+            assets = names.Select(n => new { name = n, url = n, size = 5 }).ToArray(),
+        }));
+        const string Old = "Monolito-portable.zip", Named = "Monolito-portable-9.8.7.zip", Other = "Monolito-portable-9.8.6.zip";
+        Check("atualização: prefere o zip com a versão da tag", Pick(Old, Named)?.AssetUrl == Named && Pick(Named)?.AssetUrl == Named);
+        Check("atualização: release antiga, sem versão no nome, ainda serve", Pick(Other, Old)?.AssetUrl == Old);
+        Check("atualização: zip de outra versão é ignorado", Pick(Other) == null);
+
         var zip = Path.Combine(output, "pacote.zip");
         File.Delete(zip);
         System.IO.Compression.ZipFile.CreateFromDirectory(content, zip);

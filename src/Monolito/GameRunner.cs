@@ -21,7 +21,8 @@ public sealed class GameRunner
         foreach (var window in Windows())
         {
             if (IsIconic(window)) ShowWindow(window, 9 /* restaurar */);
-            return SetForegroundWindow(window);
+            SetForegroundWindow(window); // se o Windows recusar, o launcher saindo da frente já mostra o jogo
+            return true;
         }
         return false;
     }

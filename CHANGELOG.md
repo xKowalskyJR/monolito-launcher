@@ -1,5 +1,8 @@
 # Versões
 
+## v1.7.1
+- A atualização reconhece o zip com a versão no nome (`Monolito-portable-X.Y.Z.zip`) e continua aceitando o nome antigo.
+
 ## v1.7.0
 - **Abrir pasta do jogo** agora aparece também nos jogos da Steam e da Epic, e nos atalhos.
 - Ao abrir um jogo, um círculo se fecha até a tela ficar preta e o launcher só sai quando o jogo aparece.

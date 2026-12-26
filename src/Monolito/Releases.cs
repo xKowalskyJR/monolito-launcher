@@ -16,7 +16,7 @@ public sealed record Release(Version Version, string AssetUrl, long Size, string
 public static class Releases
 {
     private const string Latest = "https://api.github.com/repos/xKowalskyJR/monolito-launcher/releases/latest";
-    private const string Package = "Monolito-portable.zip";
+    private const string Package = "Monolito-portable.zip"; // nome antigo, sem a versão
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(20) };
 
     public static Release? Parse(string json)
@@ -24,9 +24,12 @@ public static class Releases
         using var doc = JsonDocument.Parse(json);
         var tag = doc.RootElement.GetProperty("tag_name").GetString() ?? "";
         if (!Version.TryParse(tag.TrimStart('v'), out var version)) return null;
-        foreach (var asset in doc.RootElement.GetProperty("assets").EnumerateArray())
+        // primeiro o zip com a versão da própria tag, depois o nome antigo; nunca o de outra versão
+        var assets = doc.RootElement.GetProperty("assets").EnumerateArray().ToList();
+        foreach (var name in new[] { $"Monolito-portable-{tag.TrimStart('v')}.zip", Package })
+        foreach (var asset in assets)
         {
-            if (asset.GetProperty("name").GetString() != Package) continue;
+            if (asset.GetProperty("name").GetString() != name) continue;
             var digest = asset.TryGetProperty("digest", out var d) && d.ValueKind == JsonValueKind.String ? d.GetString()! : "";
             return new Release(version, asset.GetProperty("url").GetString()!, asset.GetProperty("size").GetInt64(),
                 digest.StartsWith("sha256:") ? digest[7..] : null);
