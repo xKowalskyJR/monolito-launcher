@@ -1347,7 +1347,15 @@ function fit() {
   stage.style.transform = `scale(${scale})`;
 }
 
-const tick = () => $('#clock').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+let clockText = '';
+function tick() {
+  const now = new Date();
+  const time = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  const day = now.toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' }).replace(/ de /g, ' ').replace(/\./g, '');
+  if (time + day === clockText) return; // só mexe na tela quando muda
+  clockText = time + day;
+  $('#clock').replaceChildren(el('b', '', time), el('small', '', day));
+}
 
 async function start() {
   addEventListener('resize', fit);

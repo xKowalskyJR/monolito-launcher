@@ -69,6 +69,8 @@
   function onPad(s) {
     native = s;
     s.buttons.forEach(b => latched.add(b));
+    wake();
+    if (s.buttons.length || s.touch || s.axes.some(Boolean)) busy();
     for (const p of s.pads) if (!known.has(p.key)) { known.add(p.key); device(p.kind); announce(p.key); }
     for (const key of [...known]) if (!s.pads.some(p => p.key === key)) known.delete(key);
     if (s.buttons.length || s.touch) device(s.kind);
@@ -105,11 +107,20 @@
     else if (Math.abs(y) > .55) down.set(y < 0 ? 'up' : 'down', kind);
   }
 
-  function poll(now) {
+  let polling = false;
+  function wake() {
+    if (polling) return;
+    polling = true;
     requestAnimationFrame(poll);
+  }
+
+  function poll(now) {
+    polling = false;
+    if (Bridge.demo) wake(); // no navegador é preciso perguntar sempre
     if (!hostActive || (Bridge.demo && !document.hasFocus())) { held.clear(); latched.clear(); armed = false; return; }
     const down = new Map();
     read(down);
+    if (down.size) wake(); // continua só enquanto houver o que repetir ou soltar
     if (!armed) { armed = down.size === 0; return; }
     for (const cmd of held.keys()) if (!down.has(cmd)) held.delete(cmd);
     for (const [cmd, kind] of down) {
@@ -121,13 +132,23 @@
       if ($('#splash').classList.contains('gone')) command(cmd);
     }
   }
-  requestAnimationFrame(poll);
+  wake();
+
+  // esquecido na tela: as animações que não param descansam até alguém mexer
+  let rest;
+  const busy = () => {
+    document.body.classList.remove('still');
+    clearTimeout(rest);
+    rest = setTimeout(() => document.body.classList.add('still'), 45000);
+  };
+  for (const type of ['keydown', 'mousemove', 'mousedown', 'wheel']) addEventListener(type, busy, { passive: true });
+  busy();
 
   addEventListener('blur', () => Sound.active(false));
   addEventListener('focus', () => Sound.active(true));
   window.pads = () => native.pads || [];
   // em segundo plano as animações param, para não gastar placa de vídeo com o jogo aberto
-  Bridge.on('active', d => { hostActive = d.on; if (!d.on) { native = idle(); swipe = null; } document.body.classList.toggle('idle', !d.on); Sound.active(d.on); });
+  Bridge.on('active', d => { hostActive = d.on; if (!d.on) { native = idle(); swipe = null; } document.body.classList.toggle('idle', !d.on); Sound.active(d.on); if (d.on) { busy(); wake(); } });
   Bridge.on('pad', onPad);
   start();
 })();

@@ -2,6 +2,9 @@
 const Sound = (() => {
   let ctx, fx, music, timer, wet;
   const cfg = { sounds: true, music: true, volume: 60 };
+  let present = true, nap;
+  // sem música não há por que manter o áudio processando silêncio
+  const doze = () => { clearTimeout(nap); if (!cfg.music) nap = setTimeout(() => ctx.suspend(), 6000); };
 
   function ensure() {
     if (ctx) return;
@@ -50,13 +53,20 @@ const Sound = (() => {
     music.gain.setTargetAtTime(cfg.music ? cfg.volume / 100 * .8 : 0, ctx.currentTime, .6);
     if (cfg.music && !timer) { pad(); timer = setInterval(pad, 7000); }
     if (!cfg.music && timer) { clearInterval(timer); timer = null; }
+    if (present) ctx.resume();
+    doze();
   }
 
   return {
     configure(s) { Object.assign(cfg, { sounds: s.sounds, music: s.music, volume: s.volume }); ensure(); apply(); },
-    play(name) { if (ctx && cfg.sounds && ctx.state === 'running') effects[name]?.(); },
+    play(name) {
+      if (!ctx || !cfg.sounds || !present) return;
+      const start = () => { effects[name]?.(); doze(); };
+      ctx.state === 'running' ? start() : ctx.resume().then(start);
+    },
     // silencia quando você sai do launcher (Alt+Tab ou jogo aberto)
     active(on) {
+      present = on;
       if (!ctx) return;
       if (on) { ctx.resume(); apply(); }
       else { clearInterval(timer); timer = null; ctx.suspend(); }

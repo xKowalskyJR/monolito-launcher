@@ -51,9 +51,9 @@ public sealed class MainForm : Form
         // no autoteste nada de fora interfere: nem foco, nem controle de verdade
         if (selfTest == null)
         {
-            Activated += (_, _) => { _controllers.Idle = false; Wake(); _web.Focus(); Send("active", new { on = true }); SendPad(_controllers.Snapshot()); };
+            Activated += (_, _) => { _controllers.Idle = false; Wake(); Remember(low: false); _web.Focus(); Send("active", new { on = true }); SendPad(_controllers.Snapshot()); };
             // Alt+Tab: avisa a tela para calar a musica e ignorar o controle
-            Deactivate += (_, _) => { _controllers.Idle = true; Send("active", new { on = false }); };
+            Deactivate += (_, _) => { _controllers.Idle = true; Send("active", new { on = false }); Remember(low: true); };
             _controllers.Changed += s => { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => OnPad(s)); };
         }
         // segurar o botao PS traz o launcher de volta, mesmo de dentro de um jogo
@@ -102,6 +102,12 @@ public sealed class MainForm : Form
         _tray.Visible = true;
         WindowState = FormWindowState.Minimized; // primeiro minimiza: é o que faz a tela dormir
         Hide();
+    }
+
+    private void Remember(bool low)
+    {
+        if (_web.CoreWebView2 != null && !Core.IsSuspended)
+            Core.MemoryUsageTargetLevel = low ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
     }
 
     public bool Asleep => _web.CoreWebView2?.IsSuspended == true;

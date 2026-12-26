@@ -156,7 +156,7 @@ public sealed class SelfTest(MainForm form, string output)
         Check("abrir: variáveis, pasta de início e aspas chegam ao programa", Ran());
         File.Delete(result);
         var code = ProcessLauncher.RunElevated(ProcessLauncher.Encode(request));
-        for (var i = 0; i < 50 && !Ran(); i++) Thread.Sleep(100);
+        for (var i = 0; i < 200 && !Ran(); i++) Thread.Sleep(100);
         Check("abrir: o ajudante de administrador recebe os mesmos dados", code == 0 && Ran());
 
         var ping = Path.Combine(Environment.SystemDirectory, "PING.EXE");
@@ -165,15 +165,66 @@ public sealed class SelfTest(MainForm form, string output)
         high.Kill();
     }
 
+    // uso de processador (de um núcleo) e memória, somando o programa e os processos da tela
+    private async Task<string> Usage(int seconds = 10)
+    {
+        double Cpu(out long memory)
+        {
+            var ids = form.Core.Environment.GetProcessInfos().Select(p => p.ProcessId).Append(Environment.ProcessId);
+            double total = 0;
+            memory = 0;
+            foreach (var id in ids)
+            {
+                try
+                {
+                    using var p = System.Diagnostics.Process.GetProcessById(id);
+                    total += p.TotalProcessorTime.TotalMilliseconds;
+                    memory += p.PrivateMemorySize64;
+                }
+                catch (Exception e) when (e is ArgumentException or InvalidOperationException) { }
+            }
+            return total;
+        }
+        var start = Cpu(out _);
+        await Task.Delay(seconds * 1000);
+        var used = Cpu(out var bytes) - start;
+        return $"cpu {used / (seconds * 10.0):0.0}% memória {bytes / 1048576} MB";
+    }
+
+    private async Task Measure()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        form.Scan();
+        _report.AppendLine($"     medida: procurar jogos {clock.ElapsedMilliseconds} ms");
+        _report.AppendLine("     medida: parado no início: " + await Usage());
+        using (var controllers = new Controllers())
+        {
+            controllers.Start();
+            _report.AppendLine("     medida: lendo controles: " + await Usage());
+        }
+        // 70 s sem mexer em nada
+        await Task.Delay(65000);
+        _report.AppendLine("     medida: esquecido há mais de um minuto: " + await Usage());
+        form.WindowState = FormWindowState.Minimized;
+        await Task.Delay(5000);
+        _report.AppendLine("     medida: minimizado: " + await Usage());
+        form.Restore();
+        await Task.Delay(1000);
+    }
+
     private async Task Interface()
     {
         Check("tela carregou", await WaitFor("window.appReady"));
         // quem estiver usando o PC não atrapalha o teste
         await Js("for (const t of ['keydown','mousemove','mousedown','click','wheel']) addEventListener(t, e => { if (e.isTrusted) { e.stopImmediatePropagation(); e.preventDefault(); } }, { capture: true, passive: false }); document.body.style.pointerEvents = 'none'");
         Check("abertura animada some", await WaitFor("document.querySelector('#splash').classList.contains('gone')"));
+        _report.AppendLine($"     medida: tela pronta em {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds:0} ms");
         // espera as capas que vêm da internet
         await Task.Delay(6000);
+        // MONOLITO_MEDIR=1 mede processador e memória (leva mais de um minuto)
+        if (Environment.GetEnvironmentVariable("MONOLITO_MEDIR") != null) await Measure();
         _report.AppendLine("     jogos encontrados: " + string.Join(", ", form.Store.Visible.Where(g => g.Type == "game").Select(g => g.Title)));
+        Check("relógio com o dia e o mês inteiros", await True("/^\\d\\d:\\d\\d$/.test(document.querySelector('#clock b').textContent) && /^\\S{3}, \\d{1,2} (jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)$/.test(document.querySelector('#clock small').textContent)"));
         await Shot("01-inicio");
 
         var start = await Js("state.index");

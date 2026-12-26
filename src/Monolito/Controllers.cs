@@ -259,12 +259,15 @@ public sealed class Controllers : IDisposable
     {
         var connected = new bool[4];
         var power = new XBattery[4];
+        long searched = -1000;
         for (var tick = 0; !_stop; tick++)
         {
+            // perguntar por controle ausente é lento: uma vez por segundo
+            var search = Environment.TickCount64 - searched >= 1000;
+            if (search) searched = Environment.TickCount64;
             for (var i = 0; i < 4; i++)
             {
-                // perguntar por controle ausente é lento: só de vez em quando
-                if (!connected[i] && tick % 120 != 0) continue;
+                if (!connected[i] && !search) continue;
                 XState state;
                 try { connected[i] = XInputGetStateEx(i, out state) == 0; }
                 catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return; }
@@ -280,7 +283,7 @@ public sealed class Controllers : IDisposable
                     new PadState(mask, Axis(state.Pad.LX / 32767.0), Axis(-state.Pad.LY / 32767.0), null, null)
                         { Battery = wireless ? power[i].Level switch { 0 => 5, 1 => 30, 2 => 65, _ => 100 } : null });
             }
-            Thread.Sleep(Idle ? 40 : 8); // 40 ms ainda pega o botão PS segurado
+            Thread.Sleep(!connected.Contains(true) ? 500 : Idle ? 40 : 8); // 40 ms ainda pega o botão PS segurado
         }
     }
 

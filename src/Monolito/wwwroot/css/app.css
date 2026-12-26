@@ -20,7 +20,10 @@ body.covered #home{opacity:0;transform:scale(.98);pointer-events:none}
 .ticon svg{width:30px;height:30px}
 #avatar{background:var(--accent);border:2px solid #fff;font-size:19px;font-weight:600;overflow:hidden}
 #avatar img,.face img{width:100%;height:100%;object-fit:cover;border-radius:50%;display:block}
-#clock{font-size:31px;min-width:80px;text-align:right;margin-left:30px}
+/* relógio: hora leve e grande, com o dia embaixo, separado dos botões por um traço */
+#clock{display:grid;justify-items:end;gap:3px;min-width:126px;margin-left:-6px;padding-left:28px;border-left:1px solid #ffffff33;text-shadow:0 1px 3px #000c,0 2px 16px #000a;font-variant-numeric:tabular-nums}
+#clock b{font-size:36px;font-weight:400;line-height:1;letter-spacing:.02em}
+#clock small{font-size:11.5px;font-weight:600;line-height:1;letter-spacing:.18em;text-transform:uppercase;opacity:.65;white-space:nowrap}
 .ticon.focus{background:#ffffff33;box-shadow:0 0 0 2px #fff;transform:scale(1.14)}
 #avatar.focus{background:var(--accent)}
 
@@ -54,7 +57,7 @@ body.covered #home{opacity:0;transform:scale(.98);pointer-events:none}
 .haslauncher svg{display:block;width:100%;height:100%}
 #more{width:60px;height:60px;border-radius:50%;background:#ffffff24;letter-spacing:1px;font-size:14px;transition:transform .2s var(--ease),background .2s,color .2s}
 #play.focus,#more.focus{background:#fff;color:#111;transform:scale(1.05);box-shadow:0 0 0 3px #0008,0 0 0 6px #fff}
-#time{position:absolute;right:84px;bottom:150px;display:flex;gap:18px;align-items:center;min-width:250px;padding:18px 28px 18px 20px;border-radius:18px;background:linear-gradient(135deg,#161b2ae6,#0c0f18e6);border:1px solid #ffffff1f;box-shadow:0 14px 36px #0007;backdrop-filter:blur(14px)}
+#time{position:absolute;right:84px;bottom:150px;display:flex;gap:18px;align-items:center;min-width:250px;padding:18px 28px 18px 20px;border-radius:18px;background:linear-gradient(135deg,#161b2ae6,#0c0f18e6);border:1px solid #ffffff1f;box-shadow:0 14px 36px #0007}
 #time:empty{display:none}
 #time i{width:52px;height:52px;flex:none;border-radius:50%;background:var(--accent);display:grid;place-items:center}
 #time svg{width:26px;height:26px}
@@ -241,7 +244,8 @@ input.field.searchbar{position:absolute;left:100px;top:122px;width:800px}
 .info .stat{flex:none;min-width:170px;background:#0c0f18cc}
 .info .where{margin:0 0 18px;font-size:14px;opacity:.6;max-width:900px;min-height:18px;overflow-wrap:anywhere;user-select:text}
 .ccinfo{position:absolute;left:0;right:0;bottom:222px;display:flex;justify-content:center;gap:34px;font-size:16px;opacity:.75;animation:fade .3s ease}
-body.idle *{animation-play-state:paused!important}
+/* fora de foco tudo descansa; só esquecido na tela, o fundo continua */
+body.idle #bg .layer.on,body:is(.idle,.still) .tile.cur::before{animation-play-state:paused!important}
 /* durante o círculo é só preto: sem dicas nem versão por cima */
 body:has(.ov.launching:not(.leaving)) :is(#hints,#ver,#toast,#padtoast){opacity:0;transition:opacity .4s .8s}
 
@@ -289,10 +293,11 @@ body:not(.pad) #avatar:hover{background:var(--accent)}
 body:not(.pad) .ticon[data-act=settings]:hover svg{rotate:60deg}
 body:not(.pad) #play:hover,body:not(.pad) #more:hover{transform:scale(1.05);background:#ffffff45}
 body:not(.pad) #play.focus:hover,body:not(.pad) #more.focus:hover{background:#fff}
-.tile.cur:not(.dim)::after{animation:breathe 2.8s ease-in-out infinite}
-@keyframes breathe{50%{box-shadow:inset 0 0 0 3px #fff,inset 0 0 18px 4px #fff5}}
-#bg .layer.on{animation:drift 36s ease-in-out infinite alternate}
-@keyframes drift{to{scale:1.06}}
+.tile.cur:not(.dim)::before{content:"";position:absolute;inset:0;z-index:1;border-radius:inherit;box-shadow:inset 0 0 0 3px #fff,inset 0 0 18px 4px #fff5;opacity:0;will-change:opacity;animation:breathe 2.8s steps(21) infinite}
+@keyframes breathe{50%{opacity:1}}
+/* o fundo se move devagar, para mostrar que está aberto. Em degraus (25 por segundo) gasta bem menos que a cada quadro */
+#bg .layer.on{animation:drift 24s steps(600) infinite alternate}
+@keyframes drift{to{scale:1.09;translate:-1.4% -.9%}}
 #rowtitle.in{animation-duration:.45s}
 #hero.in #herologo{animation:enter .5s var(--ease) backwards}
 #hero.in #actions{animation:enter .5s .07s var(--ease) backwards}

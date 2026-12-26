@@ -1,5 +1,10 @@
 # Versões
 
+## v1.9.1
+- Bem menos processador com o launcher aberto, parado ou minimizado, e menos memória fora de foco.
+- Fundo com movimento leve, mostrando que o launcher está aberto.
+- Relógio redesenhado, com o dia embaixo.
+
 ## v1.9.0
 - Como abrir: pasta de início, além do arquivo e da linha de comando.
 - Opções avançadas: variáveis de ambiente, administrador, prioridade, o que o Monólito faz ao abrir (inclusive ocultar na bandeja), nome do processo do jogo e comandos antes e depois.
