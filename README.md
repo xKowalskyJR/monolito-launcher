@@ -1,42 +1,47 @@
 # Monólito
 
-Launcher de jogos em tela cheia, no estilo da tela inicial do PS5. Alt+Tab volta para o PC normalmente.
+Um launcher de jogos em tela cheia para Windows, com a cara da tela inicial do PS5. Fiz para ligar o PC, pegar o controle e escolher o jogo. Não prende você nele: Alt+Tab volta para o Windows normalmente.
 
-## Cadastrar um jogo
-Jogos da Steam e da Epic aparecem sozinhos. Para os outros: último quadrado da fileira (Biblioteca) → **Cadastrar jogo** → escolher o `.exe` ou atalho. As capas aparecem sozinhas quando o nome bate; se não, escolha o jogo nos resultados logo abaixo, ou use imagens suas.
+## Como usar
+
+1. Baixe o `Monolito-portable.zip` na [última release](https://github.com/xKowalskyJR/monolito-launcher/releases/latest).
+2. Extraia numa pasta qualquer e abra o `Monolito.exe`.
+3. Na primeira vez, escolha nome e foto e clique em "Continuar e procurar jogos".
+
+Precisa de Windows 10 ou 11. Não precisa instalar o .NET. O programa não é assinado, então o Windows pode reclamar na primeira vez que abrir.
+
+## Jogos
+
+Os da Steam e da Epic aparecem sozinhos. Os outros você adiciona pela Biblioteca (último quadrado da fileira), em "Cadastrar jogo", escolhendo o `.exe` ou o atalho. Se o jogo tiver um launcher próprio, dá para cadastrar os dois.
+
+O tempo jogado é contado mesmo se você deixar o Monólito configurado para fechar quando o jogo abre.
 
 ## Capas
-No jogo, **Opções → Buscar capas na internet** mostra os resultados para você escolher. Sem chave, vêm da PlayStation Store (ícone quadrado e fundo) e da loja da Steam.
-Para capas quadradas e jogos que não estão na Steam, crie uma chave gratuita em [steamgriddb.com](https://www.steamgriddb.com/profile/preferences/api) e cole em **Configurações**. Ela fica guardada só no seu PC.
 
-## Perfil
-Clique na bolinha ao lado do relógio para trocar foto, nome, frase e cor.
+São buscadas sozinhas quando o nome do jogo bate. Se vier errada, vá em Opções e "Buscar capas na internet", ou use uma imagem sua.
 
-Se escolher **fechar o launcher ao abrir um jogo**, a janela some e um processo leve fica só contando o tempo jogado; ele encerra quando o jogo fecha.
+Para ter mais opções, principalmente de jogos fora da Steam, crie uma chave grátis no [SteamGridDB](https://www.steamgriddb.com/profile/preferences/api) e cole nas Configurações.
 
 ## Controles
+
+Funciona com DualSense, DualShock 4, Xbox e teclado. Os ícones da tela mudam conforme o que você estiver usando.
+
 | Ação | PS / Xbox | Teclado |
 |---|---|---|
-| Navegar | direcional / analógico | setas |
+| Navegar | direcional ou analógico | setas |
 | Confirmar | ✕ / A | Enter |
 | Voltar | ○ / B | Esc |
 | Buscar | □ / X | F |
 | Opções | △ / Y | O |
-| Central (desligar, área de trabalho, fechar) | PS ou Share | Home |
-| Confirmar / navegar no touchpad | clicar / deslizar o dedo | — |
-| Trazer o launcher de volta | segurar PS por 1 s | Ctrl+Alt+Home |
+| Central (desligar, fechar) | PS ou Share | Home |
+| Voltar para o launcher | segurar PS por 1 s | Ctrl+Alt+Home |
 
-Com o controle Xbox, o botão Guide costuma abrir a Xbox Game Bar; use o botão View (dois quadradinhos).
+No controle Xbox, o botão Guide costuma abrir a Game Bar, então use o View. No DualSense dá para navegar pelo touchpad. Por Bluetooth, se algum jogo antigo deixar de reconhecer o controle depois de abrir o launcher, desligue e ligue o controle.
 
-## Controle
-DualSense, DualShock 4 e Xbox são lidos direto pelo Windows e os ícones na tela mudam sozinhos.
-Com o DualSense por Bluetooth o launcher liga o modo completo (necessário para o touchpad); se algum jogo antigo não reconhecer o controle depois disso, desligue e ligue o controle.
+## Atualizações
 
-## Atualizar
-Ao abrir, o launcher procura versão nova; se houver, mostra a barra de progresso, atualiza e reabre. Dá para desligar em **Configurações → Atualizar sozinho ao abrir**, e procurar na hora em **Procurar atualização**. A versão portátil (zip) baixa o pacote da última release, confere o SHA-256 e troca os arquivos;.
+Quando abre, o Monólito vê se saiu versão nova, baixa e reabre já atualizado. Dá para desligar nas Configurações.
 
-## Onde ficam seus dados
-`%LOCALAPPDATA%\MonolitoLauncher`: lista de jogos, configurações e capas. Atualizar o programa não apaga nada.
+## Seus dados
 
-## Precisa de
-Windows 10 ou 11, WebView2 (já vem no Windows 11) e o .NET 9.
+Jogos, perfil e capas ficam em `%LOCALAPPDATA%\MonolitoLauncher`, só no seu PC. Atualizar não apaga nada.
