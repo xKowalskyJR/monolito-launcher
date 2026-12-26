@@ -1,5 +1,8 @@
 # Versões
 
+## v1.10.1
+- Com "Fechar o launcher" ao jogar, o tempo jogado continua sendo contado.
+
 ## v1.10.0
 - Primeira abertura com tela de boas-vindas: nome, foto e o botão "Continuar e procurar jogos".
 

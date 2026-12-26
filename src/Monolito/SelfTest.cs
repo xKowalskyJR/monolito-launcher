@@ -651,14 +651,24 @@ public sealed class SelfTest(MainForm form, string output)
         form.Store.Settings.CloseOnPlay = true;
         await Task.Delay(1600);
         await Js($"launch(state.games.find(g => g.id === '{game.Id}'))");
-        await Task.Delay(1100);
-        await Shot("12b-circulo");
-        await Task.Delay(1100);
-        await Shot("12c-preto");
-        for (var i = 0; i < 150 && !form.CloseRequested; i++) await Task.Delay(100);
-        Check("opção fechar ao jogar: pede para fechar quando o jogo abre", form.CloseRequested);
+        Check("opção fechar ao jogar: some e solta a tela", await Until(() => form.InBackground && !form.Visible && form.Core == null, 15));
+        await Task.Delay(2000);
+        form.Restore();
+        await form.Revived;
+        Check("aberto de novo durante o jogo: mostra o jogo como rodando", await WaitFor($"window.appReady && state.running === '{game.Id}'", 15));
+        Check("e o jogo termina normalmente depois", await WaitFor("!state.running", 40) && !form.CloseRequested);
+
+        await Task.Delay(1600);
+        var played = game.LastPlayed;
+        await Js($"launch(state.games.find(g => g.id === '{game.Id}'))");
+        Check("fechado de novo ao jogar", await Until(() => form.InBackground, 15));
+        var hidden = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        Check("fechado, continua contando até o jogo terminar e só então encerra", await Until(() => form.CloseRequested, 45));
+        Check("o tempo do jogo foi salvo com o launcher fechado", new Store(form.Store.DataDir).Find(game.Id) is { } kept && kept.LastPlayed >= hidden && kept.LastPlayed > played);
         form.Store.Settings.CloseOnPlay = false;
-        await Task.Delay(18000);
+        form.Restore();
+        await form.Revived;
+        await WaitFor("window.appReady && !state.running", 15);
         await Js("closeAll()");
 
         await ReturnToGame();

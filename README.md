@@ -12,7 +12,7 @@ Para capas quadradas e jogos que não estão na Steam, crie uma chave gratuita e
 ## Perfil
 Clique na bolinha ao lado do relógio para trocar foto, nome, frase e cor.
 
-Se escolher **fechar o launcher ao abrir um jogo**, o tempo jogado de jogos fora da Steam deixa de ser contado.
+Se escolher **fechar o launcher ao abrir um jogo**, a janela some e um processo leve fica só contando o tempo jogado; ele encerra quando o jogo fecha.
 
 ## Controles
 | Ação | PS / Xbox | Teclado |

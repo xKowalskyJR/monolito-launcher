@@ -1448,9 +1448,9 @@ async function start() {
   render();
   if (data.welcome) openWelcome();
 
-  const found = findUpdate();
+  const found = data.running ? Promise.resolve(null) : findUpdate();
   Bridge.on('update', showProgress);
-  const intro = state.settings.bootAnimation ? 2300 : 0;
+  const intro = state.settings.bootAnimation && !data.running ? 2300 : 0;
   if (intro) Sound.play('boot');
   Promise.all([found, new Promise(r => setTimeout(r, intro))]).then(([latest]) => latest ? runUpdate(latest) : hideSplash());
 

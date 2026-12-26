@@ -14,13 +14,18 @@ public sealed class MainForm : Form
 
     private readonly Store _store;
     private readonly GameRunner _runner = new();
-    private readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(5, 7, 13) };
+    private WebView2 _web = NewWeb(); // trocada quando o launcher fica só contando o tempo
+    private static WebView2 NewWeb() => new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(5, 7, 13) };
+    private bool _background;
+    /// <summary>"Fechado" ao jogar: sem janela e sem tela, só esperando o jogo terminar.</summary>
+    public bool InBackground => _background;
+    public Task Revived { get; private set; } = Task.CompletedTask;
     private readonly string? _selfTest;
     private readonly bool _windowed;
 
     public int ExitCode;
     public bool CloseRequested;
-    private readonly Controllers _controllers = new();
+    private Controllers _controllers = new();
     private readonly System.Windows.Forms.Timer _psHold = new() { Interval = 800 };
     // minimizado (jogo rodando): a tela dorme para não disputar memória e processador
     private readonly System.Windows.Forms.Timer _doze = new() { Interval = 2000 };
@@ -54,7 +59,7 @@ public sealed class MainForm : Form
             Activated += (_, _) => { _controllers.Idle = false; Wake(); Remember(low: false); _web.Focus(); Send("active", new { on = true }); SendPad(_controllers.Snapshot()); };
             // Alt+Tab: avisa a tela para calar a musica e ignorar o controle
             Deactivate += (_, _) => { _controllers.Idle = true; Send("active", new { on = false }); Remember(low: true); };
-            _controllers.Changed += s => { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => OnPad(s)); };
+            Listen();
         }
         // segurar o botao PS traz o launcher de volta, mesmo de dentro de um jogo
         _psHold.Tick += (_, _) => { _psHold.Stop(); Restore(); };
@@ -70,6 +75,34 @@ public sealed class MainForm : Form
         };
     }
 
+    private void Listen() => _controllers.Changed += s => { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => OnPad(s)); };
+
+    // solta a tela e os controles (quase toda a memória); o programa só fica vivo para contar o tempo
+    private void GoBackground()
+    {
+        _background = true;
+        _psHold.Stop();
+        _doze.Stop();
+        _controllers.Dispose();
+        WindowState = FormWindowState.Minimized;
+        Hide();
+        Controls.Remove(_web);
+        _web.Dispose();
+        _web = NewWeb();
+        Controls.Add(_web);
+    }
+
+    // abriram o launcher de novo com o jogo ainda rodando: monta a tela outra vez
+    private async Task ReviveAsync()
+    {
+        _controllers = new Controllers();
+        if (_selfTest == null) Listen();
+        await CreateWebAsync();
+        Core.Navigate($"https://{AppHost}/index.html");
+        _web.Focus();
+        if (_selfTest == null) _controllers.Start();
+    }
+
     private string ModeFor(Game? game) => game?.OnLaunch switch
     {
         "keep" or "minimize" or "tray" or "close" => game.OnLaunch,
@@ -82,11 +115,7 @@ public sealed class MainForm : Form
         Send("handoff", new { });
         switch (ModeFor(_playing))
         {
-            case "close":
-                // no autoteste só anota o pedido, para o teste continuar
-                if (_selfTest != null) CloseRequested = true;
-                else Close();
-                break;
+            case "close": GoBackground(); break;
             case "minimize": WindowState = FormWindowState.Minimized; break;
             case "tray": HideToTray(); break;
         }
@@ -153,6 +182,11 @@ public sealed class MainForm : Form
 
     public void Restore()
     {
+        if (_background)
+        {
+            _background = false;
+            Revived = ReviveAsync();
+        }
         Show();
         if (_tray != null) _tray.Visible = false;
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
@@ -194,7 +228,7 @@ public sealed class MainForm : Form
         }
     }
 
-    private async Task InitializeWebAsync()
+    private async Task CreateWebAsync()
     {
         var options = new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required");
         var environment = await CoreWebView2Environment.CreateAsync(null, Path.Combine(_store.DataDir, "webview"), options);
@@ -216,7 +250,11 @@ public sealed class MainForm : Form
         Core.NewWindowRequested += (_, a) => a.Handled = true;
         Core.WebMessageReceived += OnMessage;
         Core.ProcessFailed += (_, _) => BeginInvoke(() => Core.Reload());
+    }
 
+    private async Task InitializeWebAsync()
+    {
+        await CreateWebAsync();
         if (!Welcome) Scan(); // jogos instalados desde a ultima vez aparecem sozinhos
         SelfTest? test = _selfTest == null ? null : new SelfTest(this, _selfTest);
         if (test != null) await test.PrepareAsync();
@@ -485,6 +523,13 @@ public sealed class MainForm : Form
             _ = ProcessLauncher.RunCommandAsync(game.PostCommand, FolderForCommands(game));
         _handoff.Stop();
         if (interrupted) return; // outro jogo foi aberto por cima: só guarda o tempo
+        if (_background)
+        {
+            // o tempo está salvo: agora fecha de verdade (no autoteste só anota o pedido)
+            CloseRequested = true;
+            if (_selfTest == null) Close();
+            return;
+        }
         if (_store.Settings.ReturnOnExit) Restore();
         Send("gameExited", new { games = _store.Visible, id = game.Id, minutes });
     }
