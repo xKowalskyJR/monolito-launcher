@@ -1,5 +1,14 @@
 # Versões
 
+## v1.7.0
+- **Abrir pasta do jogo** agora aparece também nos jogos da Steam e da Epic, e nos atalhos.
+- Ao abrir um jogo, um círculo se fecha até a tela ficar preta e o launcher só sai quando o jogo aparece.
+- Com o jogo aberto o launcher dorme, para não disputar memória e processador.
+- Jogo em andamento: "Jogando agora", botão Continuar, e voltar ao jogo ou fechar pela central de controle.
+- Informações do jogo: tempo jogado, última vez, plataforma, espaço no disco e pasta.
+- Biblioteca com abas (L1/R1) e ordem por nome, recentes ou mais jogados (quadrado).
+- Central de controle com data, bateria do controle e botão de música.
+
 ## v1.6.3
 - Ícone novo: o M entre duas colunas.
 

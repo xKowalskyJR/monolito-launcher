@@ -13,11 +13,12 @@ const ICON = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   play: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z" fill="currentColor"/>',
+  music: '<path d="M9 18V6l11-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>'
 };
 const icon = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[n]}</svg>`;
 
-const state = { games: [], settings: {}, version: '', index: 1, zone: 'row', topIndex: 0, actIndex: 0, device: 'key' };
+const state = { games: [], settings: {}, version: '', index: 1, zone: 'row', topIndex: 0, actIndex: 0, device: 'key', running: null, tab: 'all', sort: 0 };
 const overlays = [];
 
 /* ---------- Utilidades ---------- */
@@ -39,6 +40,10 @@ function since(seconds) {
 }
 const sourceName = g => ({ steam: 'Steam', epic: 'Epic Games', manual: 'Adicionado por você' })[g.source] || '';
 const current = () => homeItems()[state.index];
+const canFolder = g => !!(g.installDir || (g.path && !/^https?:/i.test(g.path)));
+const gigas = bytes => bytes >= 1e9 ? `${(bytes / 1073741824).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} GB` : `${Math.max(1, Math.round(bytes / 1048576))} MB`;
+// chama o app mostrando o motivo quando não dá certo
+const ask = (type, data) => Bridge.call(type, data).catch(e => { toast(e.message); return null; });
 
 function picture(game, box) {
   box.style.background = gradient(game);
@@ -124,13 +129,15 @@ function setBackground(item) {
 let shownKey = '';
 function renderHero() {
   const item = current();
-  const key = JSON.stringify([item.id || item.special, item.title, item.logo, item.playMinutes, item.lastPlayed]);
+  const key = JSON.stringify([item.id || item.special, item.title, item.logo, item.playMinutes, item.lastPlayed, state.running === item.id]);
   setBackground(item);
   if (key === shownKey) return;
   shownKey = key;
 
   $('#rowtitle span').textContent = item.title;
-  $('#rowtitle em').textContent = item.special ? '' : 'PC';
+  const playing = !item.special && state.running === item.id;
+  $('#rowtitle em').textContent = item.special ? '' : playing ? 'JOGANDO AGORA' : 'PC';
+  $('#rowtitle em').classList.toggle('live', playing);
 
   const img = $('#herologo img'), h1 = $('#herologo h1');
   h1.textContent = item.title;
@@ -143,7 +150,7 @@ function renderHero() {
 
   $('#herosub').textContent = item.special ? `${tabGames().length} jogos · cadastre novos aqui`
     : item.logo ? '' : sourceName(item);
-  $('#play').textContent = item.special ? 'Abrir' : 'Jogar';
+  $('#play').textContent = item.special ? 'Abrir' : playing ? 'Continuar' : 'Jogar';
   $('#more').style.display = item.special ? 'none' : '';
   if (item.special) state.actIndex = 0;
   const time = $('#time');
@@ -190,16 +197,25 @@ function activate(item) {
 
 async function launch(game) {
   if (launch.busy) return;
+  if (state.running === game.id) return ask('resume');
   launch.busy = true;
   Sound.play('launch');
   const ov = openOverlay({ cls: 'launching', hints: [['back', 'Voltar ao launcher']] });
+  if (game.hero) {
+    const art = el('img', 'art');
+    art.onerror = () => art.remove();
+    art.src = game.hero;
+    ov.root.append(art);
+  }
   const pic = el('div', 'pic');
   picture(game, pic);
-  ov.root.append(pic, el('p', '', `Abrindo ${game.title}…`));
+  // o círculo fecha até ficar tudo preto, como se o jogo estivesse tomando a tela
+  ov.root.append(pic, el('p', '', `Abrindo ${game.title}…`), el('div', 'iris'));
   try {
     const r = await Bridge.call('launch', { id: game.id });
     if (r.games) refresh(r.games);
-    setTimeout(() => closeOverlay(ov), 6000);
+    // se o jogo nunca aparecer (link de site, por exemplo), a tela volta sozinha
+    setTimeout(() => closeOverlay(ov), /^https?:/i.test(game.path || '') ? 5000 : 30000);
   } catch (e) {
     closeOverlay(ov);
     toast(e.message);
@@ -207,6 +223,7 @@ async function launch(game) {
     setTimeout(() => { launch.busy = false; }, 1500);
   }
 }
+const closeLaunching = () => overlays.filter(o => o.root.classList.contains('launching')).forEach(closeOverlay);
 
 /* ---------- Telas sobrepostas ---------- */
 function openOverlay({ cls = 'dark', hints, onBack } = {}) {
@@ -261,7 +278,13 @@ function moveFocus(ov, dir) {
   const horizontal = dir === 'left' || dir === 'right';
   const sign = dir === 'left' || dir === 'up' ? -1 : 1;
   let best, score = Infinity;
-  for (const node of list) {
+  // dentro de uma lista que rola, procura primeiro nela; só depois no resto da tela
+  const scroll = ov.focused.closest('.scroll');
+  const inside = scroll && !horizontal && list.some(n => {
+    const r = n.getBoundingClientRect();
+    return n !== ov.focused && scroll.contains(n) && (r.y + r.height / 2 - (a.y + a.height / 2)) * sign >= 4;
+  });
+  for (const node of inside ? list.filter(n => scroll.contains(n)) : list) {
     if (node === ov.focused) continue;
     const b = node.getBoundingClientRect();
     const dx = b.x + b.width / 2 - (a.x + a.width / 2), dy = b.y + b.height / 2 - (a.y + a.height / 2);
@@ -310,25 +333,64 @@ function card(ov, game, action) {
   return focusable(ov, c, () => { Sound.play('select'); action(); });
 }
 
+const TABS = [
+  ['all', 'Todos', g => !g.hidden],
+  ['fav', 'Favoritos', g => !g.hidden && g.favorite],
+  ['steam', 'Steam', g => !g.hidden && g.source === 'steam'],
+  ['epic', 'Epic', g => !g.hidden && g.source === 'epic'],
+  ['manual', 'Meus', g => !g.hidden && g.source === 'manual'],
+  ['hidden', 'Ocultos', g => g.hidden]
+];
+const byTitle = (a, b) => a.title.localeCompare(b.title);
+const SORTS = [
+  ['A–Z', (a, b) => !!b.favorite - !!a.favorite || byTitle(a, b)],
+  ['Recentes', (a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0) || byTitle(a, b)],
+  ['Mais jogados', (a, b) => (b.playMinutes || 0) - (a.playMinutes || 0) || byTitle(a, b)]
+];
+
 function openLibrary() {
-  const ov = openOverlay({ hints: [['ok', 'Abrir'], ['options', 'Opções'], ['back', 'Voltar']] });
+  const ov = openOverlay({ hints: [['ok', 'Abrir'], ['options', 'Opções'], ['search', 'Ordenar'], ['page', 'Abas'], ['back', 'Voltar']] });
   ov.root.append(el('h2', '', 'Biblioteca de jogos'));
-  const grid = el('div', 'scroll grid');
-  ov.root.append(grid);
-  ov.refresh = () => {
-    const keep = ov.focused?.game?.id;
-    grid.textContent = '';
-    const add = card(ov, { add: true, title: 'Cadastrar jogo' }, () => openEditor(null));
-    add.querySelector('svg').style.width = '60px';
-    grid.append(add);
-    [...state.games]
-      .sort((a, b) => !!a.hidden - !!b.hidden || !!b.favorite - !!a.favorite || a.title.localeCompare(b.title))
-      .forEach(g => grid.append(card(ov, g, () => g.hidden ? openOptions(g) : launch(g))));
-    const all = focusables(ov);
-    all.forEach((n, i) => n.style.setProperty('--i', Math.min(i, 14)));
-    setFocus(ov, all.find(n => n.game.id && n.game.id === keep) || all[1] || all[0], true);
+  const bar = el('div', 'tabs'), grid = el('div', 'scroll grid tabbed');
+  ov.root.append(bar, grid);
+  const available = () => TABS.filter(([id, , test]) => id === 'all' || state.games.some(test));
+  const chip = (label, on, action) => {
+    const b = el('button', 'chip' + (on ? ' on' : ''), label);
+    bar.append(focusable(ov, b, () => { Sound.play('select'); action(); }));
+    return b;
   };
-  ov.refresh();
+  const show = (focusChip) => {
+    const keep = ov.focused?.game?.id;
+    const tabs = available();
+    if (!tabs.some(t => t[0] === state.tab)) state.tab = 'all';
+    bar.textContent = grid.textContent = '';
+    const chips = {};
+    for (const [id, label, test] of tabs)
+      chips[id] = chip(`${label}  ${state.games.filter(test).length}`, id === state.tab, () => { state.tab = id; show(id); });
+    chips.sort = chip('Ordem: ' + SORTS[state.sort][0], false, () => ov.sort('sort'));
+    chips.sort.classList.add('sort');
+    if (state.tab === 'all') {
+      const add = card(ov, { add: true, title: 'Cadastrar jogo' }, () => openEditor(null));
+      add.querySelector('svg').style.width = '60px';
+      grid.append(add);
+    }
+    state.games.filter(TABS.find(t => t[0] === state.tab)[2]).sort(SORTS[state.sort][1])
+      .forEach(g => grid.append(card(ov, g, () => g.hidden ? openOptions(g) : launch(g))));
+    const cards = [...grid.children];
+    cards.forEach((n, i) => n.style.setProperty('--i', Math.min(i, 14)));
+    setFocus(ov, chips[focusChip] || cards.find(n => n.game.id && n.game.id === keep) || cards.find(n => n.game.id) || cards[0], true);
+  };
+  ov.tab = dir => {
+    const ids = available().map(t => t[0]);
+    state.tab = ids[(ids.indexOf(state.tab) + dir + ids.length) % ids.length];
+    grid.scrollTop = 0;
+    ov.focused = null;
+    Sound.play('tab');
+    show();
+  };
+  ov.sort = focusChip => { state.sort = (state.sort + 1) % SORTS.length; Sound.play('tab'); show(focusChip); };
+  ov.refresh = () => show();
+  show();
 }
 
 /* ---------- Opções do jogo ---------- */
@@ -340,16 +402,67 @@ function openOptions(game) {
   const done = () => closeOverlay(ov);
   const save = async patch => { const r = await Bridge.call('saveGame', { ...game, ...patch }); done(); refresh(r.games); };
 
-  const first = item(ov, side, 'Jogar', '', () => { done(); launch(game); });
+  const playing = state.running === game.id;
+  const first = item(ov, side, playing ? 'Continuar jogando' : 'Jogar', '', () => { done(); launch(game); });
+  if (playing) item(ov, side, 'Fechar o jogo', '', () => confirmBox(`Fechar "${game.title}"? O que não foi salvo no jogo pode se perder.`, 'Fechar o jogo', () => { done(); ask('closeGame'); }), 'danger');
+  item(ov, side, 'Informações do jogo', '', () => { done(); openInfo(game); });
+  if (canFolder(game)) item(ov, side, 'Abrir pasta do jogo', '', () => { done(); ask('openFolder', { id: game.id }); });
   item(ov, side, game.favorite ? 'Tirar dos favoritos' : 'Favoritar', '', () => save({ favorite: !game.favorite }));
   item(ov, side, 'Editar informações e capas', '', () => { done(); openEditor(game); });
   item(ov, side, 'Buscar capas na internet', '', () => { done(); openArtPicker(game); });
-  if (game.path) item(ov, side, 'Abrir pasta do jogo', '', () => { done(); Bridge.call('openFolder', { id: game.id }); });
   item(ov, side, game.hidden ? 'Mostrar novamente' : 'Ocultar', '', () => save({ hidden: !game.hidden }));
   if (game.source === 'manual') item(ov, side, 'Remover', '', () => confirmBox(`Remover "${game.title}" do launcher? O jogo continua instalado.`, 'Remover', async () => {
     const r = await Bridge.call('deleteGame', { id: game.id }); done(); refresh(r.games); toast('Removido');
   }), 'danger');
   setFocus(ov, first, true);
+}
+
+/* ---------- Informações do jogo ---------- */
+function openInfo(game) {
+  const ov = openOverlay({ cls: 'dark store ready info', hints: [['ok', 'Escolher'], ['back', 'Voltar']] });
+  const bg = el('div', 'bg');
+  if (game.hero) { const img = el('img'); img.onerror = () => img.remove(); img.src = game.hero; bg.append(img); }
+  else bg.style.background = scene(game);
+  const box = el('div', 'info'), icon_ = el('div', 'icon'), text = el('div');
+  picture(game, icon_);
+  const name = el('h3', '', game.title);
+  if (game.logo) {
+    const logo = el('img', 'logo');
+    name.hidden = true;
+    logo.onerror = () => { logo.remove(); name.hidden = false; };
+    logo.src = game.logo;
+    text.append(logo);
+  }
+  text.append(name);
+
+  const stats = el('div', 'stats');
+  const stat = (label, value) => {
+    const s = el('div', 'stat'), b = el('b', '', value);
+    s.append(el('em', '', label), b);
+    stats.append(s);
+    return b;
+  };
+  stat('Tempo jogado', playtime(game.playMinutes) || '—');
+  stat('Última vez', game.lastPlayed ? since(game.lastPlayed) : 'nunca');
+  stat('Plataforma', sourceName(game));
+  const size = stat('No disco', 'calculando…');
+  const where = el('p', 'where');
+  const buttons = el('div', 'buttons');
+  const button = (label, action) => {
+    const b = el('button', 'cta', label);
+    buttons.append(focusable(ov, b, () => { Sound.play('select'); action(); }));
+    return b;
+  };
+  const first = button(state.running === game.id ? 'Continuar' : 'Jogar', () => { closeOverlay(ov); launch(game); });
+  if (canFolder(game)) button('Abrir pasta', () => ask('openFolder', { id: game.id }));
+  text.append(stats, where, buttons);
+  box.append(icon_, text);
+  ov.root.append(bg, box);
+  setFocus(ov, first, true);
+  Bridge.call('gameInfo', { id: game.id }).then(r => {
+    size.textContent = r.size ? gigas(r.size) : '—';
+    where.textContent = r.folder || '';
+  }).catch(() => size.textContent = '—');
 }
 
 /* ---------- Cadastro / edição ---------- */
@@ -938,8 +1051,13 @@ function findUpdate() {
 /* ---------- Central de controle ---------- */
 function openControl() {
   const ov = openOverlay({ cls: 'shadow', hints: [['ok', 'Escolher'], ['back', 'Fechar']] });
-  const bar = el('div', 'cc');
-  ov.root.append(bar);
+  const bar = el('div', 'cc'), status = el('div', 'ccinfo');
+  const day = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+  status.append(el('span', '', day[0].toUpperCase() + day.slice(1)));
+  for (const pad of window.pads?.() || [])
+    status.append(el('span', '', pad.name + (pad.battery == null ? '' : ` · bateria ${pad.battery}%`) + (pad.charging ? ' (carregando)' : '')));
+  ov.root.append(bar, status);
+  const playing = state.games.find(g => g.id === state.running);
   const button = (name, label, action) => {
     const b = el('button', 'ccb');
     b.innerHTML = `<i>${icon(name)}</i>`;
@@ -948,14 +1066,22 @@ function openControl() {
     stagger(b);
     return b;
   };
-  const first = button('desktop', 'Área de trabalho', () => Bridge.call('minimize'));
+  const resume = playing && button('play', 'Voltar ao jogo', () => ask('resume'));
+  if (playing) button('close', 'Fechar o jogo', () => confirmBox(`Fechar "${playing.title}"? O que não foi salvo no jogo pode se perder.`, 'Fechar o jogo', () => ask('closeGame')));
+  const desktop = button('desktop', 'Área de trabalho', () => Bridge.call('minimize'));
   button('library', 'Biblioteca', openLibrary);
   button('settings', 'Configurações', openSettings);
+  button('music', state.settings.music ? 'Música: ligada' : 'Música: desligada', () => {
+    state.settings.music = !state.settings.music;
+    applySettings();
+    ask('saveSettings', state.settings);
+    toast(state.settings.music ? 'Música ligada' : 'Música desligada');
+  });
   button('moon', 'Suspender', () => Bridge.call('power', { action: 'sleep' }));
   button('restart', 'Reiniciar', () => confirmBox('Reiniciar o computador?', 'Reiniciar', () => Bridge.call('power', { action: 'restart' })));
   button('power', 'Desligar', () => confirmBox('Desligar o computador?', 'Desligar', () => Bridge.call('power', { action: 'shutdown' })));
   button('close', 'Fechar launcher', () => Bridge.call('exit'));
-  setFocus(ov, first, true);
+  setFocus(ov, resume || desktop, true);
 }
 
 /* ---------- Comandos (teclado, controle) ---------- */
@@ -988,6 +1114,8 @@ function command(cmd) {
   }
   if (ov) {
     if (['up', 'down', 'left', 'right'].includes(cmd)) return moveFocus(ov, cmd);
+    if (ov.tab && (cmd === 'prev' || cmd === 'next')) return ov.tab(cmd === 'prev' ? -1 : 1);
+    if (ov.sort && cmd === 'search') return ov.sort();
     if (cmd === 'prev' || cmd === 'next') return pageScroll(ov, cmd === 'prev' ? -1 : 1);
     if (cmd === 'ok') return ov.focused?.click();
     if (cmd === 'back') { Sound.play('back'); return closeOverlay(ov); }
@@ -1085,7 +1213,7 @@ async function start() {
   $('#more').onclick = () => openOptions(current());
 
   const data = await Bridge.call('init');
-  Object.assign(state, { games: data.games, settings: data.settings, version: data.version });
+  Object.assign(state, { games: data.games, settings: data.settings, version: data.version, running: data.running || null });
   applySettings();
   $('#ver').textContent = $('#splashver').textContent = 'v' + state.version;
   if (data.updated) setTimeout(() => toast('Atualizado para a versão ' + state.version), 2600);
@@ -1100,7 +1228,16 @@ async function start() {
   Promise.all([found, new Promise(r => setTimeout(r, intro))]).then(([latest]) => latest ? runUpdate(latest) : hideSplash());
 
   Bridge.on('games', d => refresh(d.games));
-  Bridge.on('gameExited', d => { overlays.filter(o => o.root.classList.contains('launching')).forEach(closeOverlay); refresh(d.games); });
+  Bridge.on('gameStarted', d => { state.running = d.id; shownKey = ''; render(); });
+  // o launcher está saindo da frente: a tela preta só some depois que ele já sumiu
+  Bridge.on('handoff', () => setTimeout(closeLaunching, 700));
+  Bridge.on('gameExited', d => {
+    if (state.running === d.id) state.running = null;
+    closeLaunching();
+    refresh(d.games);
+    const game = d.games.find(g => g.id === d.id);
+    if (game && d.minutes) toast(`Você jogou ${game.title} por ${playtime(d.minutes)}`);
+  });
   Bridge.on('toast', d => toast(d.text));
   window.appReady = true;
 }

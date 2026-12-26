@@ -124,7 +124,9 @@
 
   addEventListener('blur', () => Sound.active(false));
   addEventListener('focus', () => Sound.active(true));
-  Bridge.on('active', d => { hostActive = d.on; if (!d.on) { native = idle(); swipe = null; } Sound.active(d.on); });
+  window.pads = () => native.pads || [];
+  // em segundo plano as animações param, para não gastar placa de vídeo com o jogo aberto
+  Bridge.on('active', d => { hostActive = d.on; if (!d.on) { native = idle(); swipe = null; } document.body.classList.toggle('idle', !d.on); Sound.active(d.on); });
   Bridge.on('pad', onPad);
   start();
 })();

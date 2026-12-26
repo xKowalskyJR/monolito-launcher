@@ -32,6 +32,7 @@ public sealed class Controllers : IDisposable
     private readonly object _lock = new();
     private string _kind = "ps";
     private volatile bool _stop;
+    public volatile bool Idle; // launcher em segundo plano: lê o controle com menos frequência
     public int Reports, Understood, LastReportId; // diagnóstico (--controle)
 
     public event Action<PadSnapshot>? Changed;
@@ -279,7 +280,7 @@ public sealed class Controllers : IDisposable
                     new PadState(mask, Axis(state.Pad.LX / 32767.0), Axis(-state.Pad.LY / 32767.0), null, null)
                         { Battery = wireless ? power[i].Level switch { 0 => 5, 1 => 30, 2 => 65, _ => 100 } : null });
             }
-            Thread.Sleep(8);
+            Thread.Sleep(Idle ? 40 : 8); // 40 ms ainda pega o botão PS segurado
         }
     }
 

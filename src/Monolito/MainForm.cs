@@ -22,6 +22,11 @@ public sealed class MainForm : Form
     public bool CloseRequested;
     private readonly Controllers _controllers = new();
     private readonly System.Windows.Forms.Timer _psHold = new() { Interval = 800 };
+    // minimizado (jogo rodando): a tela dorme para não disputar memória e processador
+    private readonly System.Windows.Forms.Timer _doze = new() { Interval = 2000 };
+    // a tela fica preta até o jogo aparecer; só então o launcher sai
+    private readonly System.Windows.Forms.Timer _handoff = new() { Interval = 300 };
+    private readonly System.Diagnostics.Stopwatch _sinceStart = new();
     public Store Store => _store;
     public CoreWebView2 Core => _web.CoreWebView2;
 
@@ -44,15 +49,66 @@ public sealed class MainForm : Form
         // no autoteste nada de fora interfere: nem foco, nem controle de verdade
         if (selfTest == null)
         {
-            Activated += (_, _) => { _web.Focus(); Send("active", new { on = true }); SendPad(_controllers.Snapshot()); };
+            Activated += (_, _) => { _controllers.Idle = false; Wake(); _web.Focus(); Send("active", new { on = true }); SendPad(_controllers.Snapshot()); };
             // Alt+Tab: avisa a tela para calar a musica e ignorar o controle
-            Deactivate += (_, _) => Send("active", new { on = false });
+            Deactivate += (_, _) => { _controllers.Idle = true; Send("active", new { on = false }); };
             _controllers.Changed += s => { if (IsHandleCreated && !IsDisposed) BeginInvoke(() => OnPad(s)); };
         }
         // segurar o botao PS traz o launcher de volta, mesmo de dentro de um jogo
         _psHold.Tick += (_, _) => { _psHold.Stop(); Restore(); };
-        _runner.Started += g => BeginInvoke(() => OnGameStarted());
-        _runner.Exited += (g, minutes) => BeginInvoke(() => OnGameExited(g, minutes));
+        _runner.Started += g => BeginInvoke(() => OnGameStarted(g));
+        _runner.Exited += (g, minutes, interrupted) => BeginInvoke(() => OnGameExited(g, minutes, interrupted));
+        _doze.Tick += async (_, _) => await DozeAsync();
+        _handoff.Tick += (_, _) =>
+        {
+            var seconds = _sinceStart.Elapsed.TotalSeconds;
+            if (seconds < 1.5) return; // deixa o círculo terminar de fechar
+            if (seconds < 8 && !_runner.HasWindow && GetForegroundWindow() == Handle) return;
+            HandOff();
+        };
+    }
+
+    private void HandOff()
+    {
+        _handoff.Stop();
+        Send("handoff", new { });
+        if (_store.Settings.CloseOnPlay)
+        {
+            // no autoteste só anota o pedido, para o teste continuar
+            if (_selfTest != null) CloseRequested = true;
+            else Close();
+        }
+        else if (_store.Settings.MinimizeOnPlay) WindowState = FormWindowState.Minimized;
+    }
+
+    public bool Asleep => _web.CoreWebView2?.IsSuspended == true;
+
+    private async Task DozeAsync()
+    {
+        _doze.Stop();
+        if (WindowState != FormWindowState.Minimized || _web.CoreWebView2 == null) return;
+        _web.Visible = false;
+        Core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
+        try { await Core.TrySuspendAsync(); }
+        catch (Exception e) when (e is COMException or InvalidOperationException) { } // sem suspender, segue só invisível
+        if (WindowState != FormWindowState.Minimized) Wake();
+    }
+
+    private void Wake()
+    {
+        _doze.Stop();
+        if (_web.CoreWebView2 == null) return;
+        if (Core.IsSuspended) Core.Resume();
+        if (_web.Visible) return;
+        Core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
+        _web.Visible = true;
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        if (WindowState == FormWindowState.Minimized) _doze.Start();
+        else Wake();
     }
 
     // permite minimizar clicando no ícone da barra de tarefas mesmo sem borda
@@ -163,8 +219,12 @@ public sealed class MainForm : Form
         Send("games", new { games = _store.Visible });
     }
 
-    private void Send(string name, object data) =>
-        _web.CoreWebView2?.PostWebMessageAsJson(JsonSerializer.Serialize(new { @event = name, data }, Store.Json));
+    private void Send(string name, object data)
+    {
+        if (_web.CoreWebView2 == null) return;
+        if (Core.IsSuspended) Core.Resume();
+        Core.PostWebMessageAsJson(JsonSerializer.Serialize(new { @event = name, data }, Store.Json));
+    }
 
     private async void OnMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
@@ -197,7 +257,7 @@ public sealed class MainForm : Form
                 // primeira abertura depois de uma atualização
                 var updated = File.Exists(UpdateMark) && File.ReadAllText(UpdateMark) == CurrentVersion;
                 if (updated) File.Delete(UpdateMark);
-                return new { games = _store.Visible, settings = _store.Settings, version = CurrentVersion, updated, pads = _controllers.Snapshot() };
+                return new { games = _store.Visible, settings = _store.Settings, version = CurrentVersion, updated, pads = _controllers.Snapshot(), running = _runner.Running?.Id };
             case "saveGame":
                 var saved = _store.Upsert(data.Deserialize<Game>(Store.Json)!);
                 return new { games = _store.Visible, id = saved.Id };
@@ -256,15 +316,28 @@ public sealed class MainForm : Form
                 return new { };
             case "launch":
                 var launched = Target();
+                if (_runner.Running?.Id == launched.Id) { Resume(); return Games(); }
                 _runner.Launch(launched);
                 launched.LastPlayed = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 _store.SaveGames();
                 return Games();
             case "openFolder":
-                var target = Target();
-                var folder = target.InstallDir ?? Path.GetDirectoryName(target.Path);
-                if (!Directory.Exists(folder)) throw new InvalidOperationException("Pasta não encontrada.");
-                GameRunner.Open(folder);
+                var folder = GameRunner.Folder(Target(), _store)
+                    ?? throw new InvalidOperationException("Não achei a pasta deste jogo.");
+                // no autoteste não abre janela do Explorer por cima do teste
+                if (_selfTest == null) GameRunner.Open(folder);
+                return new { folder };
+            case "gameInfo":
+                var home = GameRunner.Folder(Target(), _store);
+                var size = home == null ? null : await Task.Run(() => GameRunner.Size(home));
+                return new { folder = home, size };
+            case "resume":
+                Resume();
+                return new { };
+            case "closeGame":
+                if (!_runner.CloseGame()) throw new InvalidOperationException("Não achei a janela do jogo para fechar.");
+                // mostra o jogo: se ele perguntar se quer salvar, a pergunta fica à vista
+                if (_runner.Focus() && _store.Settings.MinimizeOnPlay) WindowState = FormWindowState.Minimized;
                 return new { };
             case "minimize":
                 WindowState = FormWindowState.Minimized;
@@ -338,24 +411,28 @@ public sealed class MainForm : Form
         return string.IsNullOrEmpty(product) || generic.Any(g => product.Contains(g, StringComparison.OrdinalIgnoreCase)) ? fromFile : product;
     }
 
-    private void OnGameStarted()
+    private void Resume()
     {
-        if (_store.Settings.CloseOnPlay)
-        {
-            // no autoteste só anota o pedido, para o teste continuar
-            if (_selfTest != null) CloseRequested = true;
-            else Close();
-        }
-        else if (_store.Settings.MinimizeOnPlay) WindowState = FormWindowState.Minimized;
+        if (!_runner.Focus()) throw new InvalidOperationException("Não achei a janela do jogo.");
+        if (_store.Settings.MinimizeOnPlay) WindowState = FormWindowState.Minimized;
     }
 
-    private void OnGameExited(Game game, int minutes)
+    private void OnGameStarted(Game game)
+    {
+        Send("gameStarted", new { id = game.Id });
+        _sinceStart.Restart();
+        _handoff.Start();
+    }
+
+    private void OnGameExited(Game game, int minutes, bool interrupted)
     {
         game.PlayMinutes += minutes;
         game.LastPlayed = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         _store.SaveGames();
-        Send("gameExited", new { games = _store.Visible });
+        _handoff.Stop();
+        if (interrupted) return; // outro jogo foi aberto por cima: só guarda o tempo
         if (_store.Settings.ReturnOnExit) Restore();
+        Send("gameExited", new { games = _store.Visible, id = game.Id, minutes });
     }
 
     private static bool AutostartEnabled()

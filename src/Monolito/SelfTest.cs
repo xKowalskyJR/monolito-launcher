@@ -207,6 +207,25 @@ public sealed class SelfTest(MainForm form, string output)
         await Press("right", "down");
         Check("biblioteca abre com foco", await True("document.querySelector('.card.focus')"));
         await Shot("05-biblioteca");
+        await Press("next");
+        Check("biblioteca: R1 troca de aba", await True("state.tab !== 'all' || document.querySelectorAll('.chip').length === 2"));
+        await Press("prev");
+        Check("biblioteca: L1 volta para Todos", await True("state.tab === 'all' && /Todos/.test(document.querySelector('.chip.on').textContent)"));
+        await Press("search", "search");
+        Check("biblioteca: quadrado troca a ordem", await True("state.sort === 2 && document.querySelector('.chip.sort').textContent === 'Ordem: Mais jogados'"));
+        await Press("up", "up", "up");
+        Check("biblioteca: para cima chega nas abas", await True("document.querySelector('.chip.focus')"));
+        await Shot("05b-biblioteca-abas");
+        await Press("search");
+        await Press("back");
+
+        await Js("openInfo(state.games[0])");
+        Check("informações do jogo mostram o tamanho no disco", await WaitFor("(() => { const b = [...document.querySelectorAll('.info .stat b')]; return b.length === 4 && b[3].textContent !== 'calculando…'; })()", 30));
+        await Task.Delay(900);
+        await Shot("05c-informacoes");
+        await Press("back");
+        await Js("openOptions(state.games.find(g => g.installDir) || state.games[0])");
+        Check("opções: jogo da loja também abre a pasta", await True("!state.games.some(g => g.installDir) || [...document.querySelectorAll('.side .item')].some(b => b.textContent === 'Abrir pasta do jogo')"));
         await Press("back");
 
         await Js("openSettings()");
@@ -215,7 +234,7 @@ public sealed class SelfTest(MainForm form, string output)
         await Press("back");
 
         await Press("control");
-        Check("central de controle abre", await True("document.querySelectorAll('.ccb').length === 7"));
+        Check("central de controle abre", await True("document.querySelectorAll('.ccb').length === 8 && document.querySelector('.ccinfo')"));
         await Press("right", "left");
         await Shot("07-central");
         await Press("control");
@@ -452,20 +471,29 @@ public sealed class SelfTest(MainForm form, string output)
         Directory.CreateDirectory(folder);
         var exe = Path.Combine(folder, "jogofalso.exe");
         File.Copy(Path.Combine(Environment.SystemDirectory, "PING.EXE"), exe, true);
-        var game = form.Store.Upsert(new Game { Title = "Jogo de teste", Path = exe, Args = "-n 8 127.0.0.1" });
+        var game = form.Store.Upsert(new Game { Title = "Jogo de teste", Path = exe, Args = "-n 18 127.0.0.1" });
         form.Store.Settings.MinimizeOnPlay = true;
         await Js($"refresh({JsonSerializer.Serialize(form.Store.Visible, Store.Json)})");
+        Check("pasta do jogo: acha a pasta do programa", (await Js($"Bridge.call('openFolder', {{ id: '{game.Id}' }}).then(r => window.folder_ = r.folder)")).Length > 0 && await WaitFor("window.folder_?.endsWith('jogo-falso')", 5));
         await Js($"launch(state.games.find(g => g.id === '{game.Id}'))");
+        await Task.Delay(700);
+        await Shot("12-abrindo");
 
         var minimized = false;
-        for (var i = 0; i < 80 && !minimized; i++, await Task.Delay(100))
+        for (var i = 0; i < 150 && !minimized; i++, await Task.Delay(100))
             minimized = form.WindowState == FormWindowState.Minimized;
         Check("jogo abre e o launcher minimiza", minimized);
 
+        var asleep = false;
+        for (var i = 0; i < 80 && !asleep; i++, await Task.Delay(100)) asleep = form.Asleep;
+        Check("com o jogo aberto a tela do launcher dorme", asleep);
+        _report.AppendLine("     memória do launcher dormindo (MB): " + Environment.WorkingSet / 1048576);
+
         var restored = false;
-        for (var i = 0; i < 250 && !restored; i++, await Task.Delay(100))
+        for (var i = 0; i < 350 && !restored; i++, await Task.Delay(100))
             restored = minimized && form.WindowState == FormWindowState.Normal;
         Check("jogo fecha e o launcher volta", restored);
+        Check("ao voltar a tela acorda sem a tela de abrindo", !form.Asleep && await WaitFor("!overlays.length && !state.running", 5));
         const string State = "JSON.stringify({ telas: overlays.map(o => o.root.className + ' ' + o.root.textContent.slice(0, 40)), fileira: homeItems().slice(0, 3).map(i => i.title), aviso: document.querySelector('#toast').textContent, ocupado: !!launch.busy })";
         Check("último jogado fica em primeiro na fileira", await WaitFor($"!overlays.length && homeItems()[0].id === '{game.Id}'"));
         _report.AppendLine("     estado: " + await Js(State));
@@ -473,14 +501,65 @@ public sealed class SelfTest(MainForm form, string output)
         form.Store.Settings.CloseOnPlay = true;
         await Task.Delay(1600);
         await Js($"launch(state.games.find(g => g.id === '{game.Id}'))");
-        for (var i = 0; i < 100 && !form.CloseRequested; i++) await Task.Delay(100);
+        await Task.Delay(1100);
+        await Shot("12b-circulo");
+        await Task.Delay(1100);
+        await Shot("12c-preto");
+        for (var i = 0; i < 150 && !form.CloseRequested; i++) await Task.Delay(100);
         Check("opção fechar ao jogar: pede para fechar quando o jogo abre", form.CloseRequested);
         form.Store.Settings.CloseOnPlay = false;
-        await Task.Delay(8000);
+        await Task.Delay(18000);
         await Js("closeAll()");
+
+        await ReturnToGame();
 
         await Js("launch({ id: 'nao-existe', title: 'x' })");
         Check("erro ao abrir mostra aviso e não trava", await WaitFor("document.querySelector('#toast.on') && !overlays.length"));
         _report.AppendLine("     estado: " + await Js(State));
+    }
+
+    private async Task<bool> Until(Func<bool> done, int seconds)
+    {
+        for (var i = 0; i < seconds * 10 && !done(); i++) await Task.Delay(100);
+        return done();
+    }
+
+    // um programa com janela faz o papel do jogo: voltar para ele e fechar
+    private async Task ReturnToGame()
+    {
+        var folder = Path.Combine(output, "jogo-janela");
+        Directory.CreateDirectory(folder);
+        var exe = Path.Combine(folder, "jogojanela.exe");
+        File.Copy(Path.Combine(Environment.SystemDirectory, "charmap.exe"), exe, true);
+        foreach (var language in Directory.GetDirectories(Environment.SystemDirectory, "??-??"))
+        {
+            var texts = Path.Combine(language, "charmap.exe.mui");
+            if (!File.Exists(texts)) continue;
+            var target = Directory.CreateDirectory(Path.Combine(folder, Path.GetFileName(language)));
+            File.Copy(texts, Path.Combine(target.FullName, "jogojanela.exe.mui"), true);
+        }
+        var game = form.Store.Upsert(new Game { Title = "Jogo com janela", Path = exe });
+        await Task.Delay(1600);
+        await Js($"refresh({JsonSerializer.Serialize(form.Store.Visible, Store.Json)})");
+        await Js($"launch(state.games.find(g => g.id === '{game.Id}'))");
+        Check("jogo com janela abre e o launcher sai da frente", await Until(() => form.WindowState == FormWindowState.Minimized, 20));
+        await Task.Delay(500);
+        form.Restore();
+        Check("voltando ao launcher o jogo aparece como jogando agora", await WaitFor($"state.running === '{game.Id}' && !document.querySelector('.launching:not(.leaving)')"));
+        await Js($"state.zone = 'row'; state.index = homeItems().findIndex(g => g.id === '{game.Id}'); render()");
+        await Task.Delay(600);
+        await Shot("13-jogando-agora");
+        Check("o botão vira Continuar", await True("document.querySelector('#play').textContent === 'Continuar'"));
+        await Press("control");
+        Check("central mostra voltar ao jogo e fechar o jogo", await True("/Voltar ao jogo/.test(document.querySelector('.cc').textContent) && /Fechar o jogo/.test(document.querySelector('.cc').textContent)"));
+        await Task.Delay(500);
+        await Shot("13b-central-jogando");
+        await Press("ok");
+        Check("voltar ao jogo leva de volta para ele", await Until(() => form.WindowState == FormWindowState.Minimized, 5));
+        await Task.Delay(3000);
+        form.Restore();
+        await Task.Delay(500);
+        await Js("ask('closeGame')");
+        Check("fechar o jogo encerra e o launcher volta", await Until(() => form.WindowState == FormWindowState.Normal && !form.Asleep, 20) && await WaitFor("!state.running", 20));
     }
 }

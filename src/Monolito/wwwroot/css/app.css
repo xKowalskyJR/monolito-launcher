@@ -110,11 +110,17 @@ input.field.focus,input.field:focus{border-color:#fff;background:#ffffff26}
 .key.focus{background:#fff;color:#10131b;transform:scale(1.08)}
 .results{left:72px;right:72px;top:188px;bottom:68px}
 
-.launching{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;background:#05070df5}
-.launching .pic{width:240px;height:240px;border-radius:34px;overflow:hidden;animation:pulse 1.6s ease-in-out infinite;background:#222a3a}
+.launching{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;background:#05070d;overflow:hidden}
+.launching .art{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:.45;animation:zoomin 2.4s var(--ease) both}
+@keyframes zoomin{from{opacity:0;transform:scale(1.12)}}
+.launching .pic{position:relative;width:240px;height:240px;border-radius:34px;overflow:hidden;background:#222a3a;box-shadow:0 30px 80px #000c;animation:pop .5s cubic-bezier(.3,1.5,.4,1) both}
 .launching .pic img{width:100%;height:100%;object-fit:cover}
-.launching p{font-size:24px;font-weight:300}
-@keyframes pulse{50%{transform:scale(1.05)}}
+@keyframes pop{from{opacity:0;transform:scale(.6)}}
+.launching p{position:relative;font-size:24px;font-weight:300;text-shadow:0 2px 12px #000}
+/* círculo que fecha: o miolo transparente encolhe até sobrar só preto */
+@property --r{syntax:'<length>';inherits:false;initial-value:1200px}
+.iris{position:absolute;inset:0;background:radial-gradient(circle at 50% 50%,#0000 var(--r),#000 calc(var(--r) + 3px));animation:iris .85s 1.05s cubic-bezier(.65,0,.35,1) both}
+@keyframes iris{from{--r:1200px}to{--r:-3px}}
 
 #hints{position:absolute;right:60px;bottom:30px;display:flex;gap:28px;font-size:15px;opacity:.8}
 #ver{position:absolute;left:18px;bottom:10px;font-size:12px;opacity:.45;pointer-events:none}
@@ -219,6 +225,23 @@ input.field.searchbar{position:absolute;left:100px;top:122px;width:800px}
 .pick em{display:block;font-style:normal;font-size:11px;opacity:.55}
 .pick.focus{background:#fff;color:#10131b;transform:scale(1.06)}
 
+#rowtitle em.live{background:#5dffa0;color:#04210f}
+/* ---------- Biblioteca: abas ---------- */
+.tabs{position:absolute;left:100px;right:100px;top:112px;display:flex;align-items:center;gap:10px}
+.chip{height:40px;padding:0 20px;border-radius:20px;background:#ffffff10;font-size:16px;white-space:pre;transition:transform .15s var(--ease),background .15s,color .15s}
+.chip.on{background:#ffffff33;box-shadow:inset 0 0 0 1.5px #ffffff80}
+.chip.sort{margin-left:auto}
+.chip.focus{background:#fff;color:#10131b;transform:scale(1.08)}
+.grid.tabbed{top:164px}
+/* ---------- Informações do jogo ---------- */
+.info .stats{margin:18px 0 12px}
+.info .stat{flex:none;min-width:170px;background:#0c0f18cc}
+.info .where{margin:0 0 18px;font-size:14px;opacity:.6;max-width:900px;min-height:18px;overflow-wrap:anywhere;user-select:text}
+.ccinfo{position:absolute;left:0;right:0;bottom:222px;display:flex;justify-content:center;gap:34px;font-size:16px;opacity:.75;animation:fade .3s ease}
+body.idle *{animation-play-state:paused!important}
+/* durante o círculo é só preto: sem dicas nem versão por cima */
+body:has(.ov.launching:not(.leaving)) :is(#hints,#ver,#toast,#padtoast){opacity:0;transition:opacity .4s .8s}
+
 /* ---------- Movimento ---------- */
 .tile img,.card .pic img{transition:scale .45s var(--ease)}
 .card .pic{transition:box-shadow .2s}
@@ -245,6 +268,7 @@ body:not(.pad) #play.focus:hover,body:not(.pad) #more.focus:hover{background:#ff
 .results:not(.art) .card{animation:none}
 @keyframes enter{from{opacity:0;translate:0 16px}}
 .ov.leaving{animation:leave .19s ease forwards;pointer-events:none}
+.ov.launching.leaving{animation-duration:.45s}
 .ov.leaving .side{animation:slideout .19s ease forwards}
 .ov.leaving .cc,.ov.leaving .osk{animation:down .19s ease forwards}
 @keyframes leave{to{opacity:0}}
