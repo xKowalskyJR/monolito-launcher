@@ -89,13 +89,14 @@ public sealed class GameRunner
         return total;
     }
 
-    public void Launch(Game game)
+    public void Launch(Game game, bool launcher = false)
     {
         var before = Process.GetProcesses().Select(p => p.Id).ToHashSet();
         Process? process = null;
-        var directory = game.InstallDir;
+        // pastas onde o jogo pode aparecer
+        var folders = new List<string?> { game.InstallDir };
 
-        switch (game.Source)
+        switch (launcher ? "manual" : game.Source)
         {
             case "steam":
                 Open("steam://rungameid/" + game.AppId);
@@ -104,22 +105,29 @@ public sealed class GameRunner
                 Open($"com.epicgames.launcher://apps/{game.AppId}?action=launch&silent=true");
                 break;
             default:
-                var path = game.Path?.Trim() ?? "";
+                var path = (launcher ? game.LauncherPath : game.Path)?.Trim() ?? "";
                 if (IsWeb(path))
                 {
                     Open(path);
                     return;
                 }
                 if (!File.Exists(path))
-                    throw new InvalidOperationException("Não achei o programa. Edite o jogo e escolha o arquivo de novo.");
-                var target = path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? ShortcutTarget(path) : path;
-                if (target != null && target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                    directory = Path.GetDirectoryName(target);
-                process = Process.Start(new ProcessStartInfo(path, game.Args ?? "")
-                {
-                    UseShellExecute = true,
-                    WorkingDirectory = Path.GetDirectoryName(path),
-                });
+                    throw new InvalidOperationException(launcher
+                        ? "Não achei o launcher deste jogo. Edite o jogo e escolha o arquivo de novo."
+                        : "Não achei o programa. Edite o jogo e escolha o arquivo de novo.");
+                // a pasta de início importa: muitos jogos guardam cache de shaders relativo a ela
+                var custom = launcher ? null : game.WorkDir?.Trim();
+                if (!string.IsNullOrEmpty(custom) && !Directory.Exists(custom))
+                    throw new InvalidOperationException("A pasta de início deste jogo não existe mais.");
+                var start = string.IsNullOrEmpty(custom) ? System.IO.Path.GetDirectoryName(path)! : custom;
+
+                folders = [ProgramFolder(path), custom];
+                if (System.IO.Path.GetExtension(path).ToLowerInvariant() is ".bat" or ".cmd")
+                    folders.Add(System.IO.Path.GetDirectoryName(path));
+                // o launcher abre o jogo, que pode estar em outra pasta
+                if (launcher && File.Exists(game.Path)) folders.Add(ProgramFolder(game.Path));
+                process = ProcessLauncher.Start(new StartRequest(path, (launcher ? game.LauncherArgs : game.Args) ?? "", start,
+                    ProcessLauncher.ParseEnv(game.Env), game.Priority), game.RunAsAdmin);
                 break;
         }
 
@@ -127,40 +135,45 @@ public sealed class GameRunner
         _watch = new CancellationTokenSource();
         var token = _watch.Token;
         // fora da linha da interface, para nao engasgar as animacoes
-        _ = Task.Run(() => WatchAsync(game, process, directory, before, token));
+        _ = Task.Run(() => WatchAsync(game, process, folders, before, token, launcher));
+    }
+
+    /// <summary>Pasta do programa (seguindo atalho), ou null quando o arquivo não é um programa.</summary>
+    private static string? ProgramFolder(string path)
+    {
+        var target = path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) ? ShortcutTarget(path) : path;
+        return target != null && target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? System.IO.Path.GetDirectoryName(target) : null;
     }
 
     public static bool IsWeb(string path) =>
         path.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || path.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Abre o launcher próprio do jogo, sem contar como tempo de jogo.</summary>
-    public static void OpenLauncher(Game game)
-    {
-        var path = game.LauncherPath?.Trim() ?? "";
-        if (!IsWeb(path) && !File.Exists(path))
-            throw new InvalidOperationException("Não achei o launcher deste jogo. Edite o jogo e escolha o arquivo de novo.");
-        Process.Start(new ProcessStartInfo(path, game.LauncherArgs ?? "")
-        {
-            UseShellExecute = true,
-            WorkingDirectory = IsWeb(path) ? "" : System.IO.Path.GetDirectoryName(path),
-        })?.Dispose();
-    }
 
     public static void Open(string target) =>
         Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
 
-    private async Task WatchAsync(Game game, Process? process, string? directory, HashSet<int> before, CancellationToken token)
+    private async Task WatchAsync(Game game, Process? process, List<string?> folders, HashSet<int> before, CancellationToken token, bool launcher)
     {
-        var root = WatchedRoot(directory);
+        var roots = folders.Select(WatchedRoot).OfType<string>().ToArray();
+        var named = System.IO.Path.GetFileNameWithoutExtension(game.WatchProcess?.Trim());
+        // com o nome informado, ele é o jogo; pelo launcher, vale o nome ou a pasta
+        var byName = !string.IsNullOrEmpty(named);
+        var onlyName = byName && !launcher;
+        var boosted = new HashSet<int>();
         _pids = [];
         bool Alive()
         {
             // enquanto os processos já achados seguem vivos, não precisa varrer o PC de novo
-            var pids = _pids.Where(id => root != null && ImagePath(id)?.StartsWith(root, StringComparison.OrdinalIgnoreCase) == true).ToArray();
-            if (pids.Length == 0) pids = ProcessesIn(root, before);
-            if (process != null && !process.HasExited && !pids.Contains(process.Id)) pids = [.. pids, process.Id];
+            var pids = _pids.Where(id => (!onlyName && Inside(id, roots)) || (byName && IsNamed(id, named!))).ToArray();
+            if (pids.Length == 0)
+            {
+                if (byName) pids = Named(named!, before);
+                if (pids.Length == 0 && !onlyName) pids = ProcessesIn(roots, before);
+            }
+            if (!onlyName && process != null && !process.HasExited && !pids.Contains(process.Id)) pids = [.. pids, process.Id];
             _pids = pids;
-            return pids.Length > 0 || (game.Source == "steam" && Steam.IsRunning(game.AppId!));
+            foreach (var id in pids.Where(boosted.Add)) Boost(id, game.Priority);
+            return pids.Length > 0 || (!onlyName && game.Source == "steam" && !launcher && Steam.IsRunning(game.AppId!));
         }
 
         Stopwatch? played = null;
@@ -203,15 +216,50 @@ public sealed class GameRunner
         return full.Length <= 3 || full.StartsWith(windows, StringComparison.OrdinalIgnoreCase) ? null : full;
     }
 
-    private static int[] ProcessesIn(string? root, HashSet<int> before)
+    private static int[] Named(string name, HashSet<int> before)
     {
-        if (root == null) return [];
+        var found = new List<int>();
+        foreach (var p in Process.GetProcessesByName(name))
+        {
+            using (p)
+                if (!before.Contains(p.Id)) found.Add(p.Id);
+        }
+        return [.. found];
+    }
+
+    private static bool IsNamed(int pid, string name)
+    {
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            return p.ProcessName.Equals(name, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return false; }
+    }
+
+    private static void Boost(int pid, string? priority)
+    {
+        if (priority == null) return;
+        try
+        {
+            using var p = Process.GetProcessById(pid);
+            ProcessLauncher.SetPriority(p, priority);
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { }
+    }
+
+    private static bool Inside(int pid, string[] roots) =>
+        ImagePath(pid) is { } image && roots.Any(root => image.StartsWith(root, StringComparison.OrdinalIgnoreCase));
+
+    private static int[] ProcessesIn(string[] roots, HashSet<int> before)
+    {
+        if (roots.Length == 0) return [];
         var found = new List<int>();
         foreach (var p in Process.GetProcesses())
         {
             using (p)
             {
-                if (!before.Contains(p.Id) && ImagePath(p.Id)?.StartsWith(root, StringComparison.OrdinalIgnoreCase) == true)
+                if (!before.Contains(p.Id) && Inside(p.Id, roots))
                     found.Add(p.Id);
             }
         }
@@ -230,17 +278,7 @@ public sealed class GameRunner
         finally { CloseHandle(handle); }
     }
 
-    private static string? ShortcutTarget(string link)
-    {
-        var type = Type.GetTypeFromProgID("WScript.Shell");
-        if (type == null) return null;
-        try
-        {
-            dynamic shell = Activator.CreateInstance(type)!;
-            return (string)shell.CreateShortcut(link).TargetPath;
-        }
-        catch (COMException) { return null; }
-    }
+    private static string? ShortcutTarget(string link) => ProcessLauncher.Shortcut(link)?.Target;
 
     [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(int access, bool inherit, int pid);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);

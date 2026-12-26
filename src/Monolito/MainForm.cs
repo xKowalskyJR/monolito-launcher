@@ -27,6 +27,8 @@ public sealed class MainForm : Form
     // a tela fica preta até o jogo aparecer; só então o launcher sai
     private readonly System.Windows.Forms.Timer _handoff = new() { Interval = 300 };
     private readonly System.Diagnostics.Stopwatch _sinceStart = new();
+    private NotifyIcon? _tray;
+    private Game? _playing; // o jogo que acabou de abrir
     public Store Store => _store;
     public CoreWebView2 Core => _web.CoreWebView2;
 
@@ -68,17 +70,38 @@ public sealed class MainForm : Form
         };
     }
 
+    private string ModeFor(Game? game) => game?.OnLaunch switch
+    {
+        "keep" or "minimize" or "tray" or "close" => game.OnLaunch,
+        _ => _store.Settings.CloseOnPlay ? "close" : _store.Settings.MinimizeOnPlay ? "minimize" : "keep",
+    };
+
     private void HandOff()
     {
         _handoff.Stop();
         Send("handoff", new { });
-        if (_store.Settings.CloseOnPlay)
+        switch (ModeFor(_playing))
         {
-            // no autoteste só anota o pedido, para o teste continuar
-            if (_selfTest != null) CloseRequested = true;
-            else Close();
+            case "close":
+                // no autoteste só anota o pedido, para o teste continuar
+                if (_selfTest != null) CloseRequested = true;
+                else Close();
+                break;
+            case "minimize": WindowState = FormWindowState.Minimized; break;
+            case "tray": HideToTray(); break;
         }
-        else if (_store.Settings.MinimizeOnPlay) WindowState = FormWindowState.Minimized;
+    }
+
+    private void HideToTray()
+    {
+        if (_tray == null)
+        {
+            _tray = new NotifyIcon { Icon = Icon, Text = "Monólito (clique para voltar)" };
+            _tray.MouseClick += (_, _) => Restore();
+        }
+        _tray.Visible = true;
+        WindowState = FormWindowState.Minimized; // primeiro minimiza: é o que faz a tela dormir
+        Hide();
     }
 
     public bool Asleep => _web.CoreWebView2?.IsSuspended == true;
@@ -124,9 +147,10 @@ public sealed class MainForm : Form
 
     public void Restore()
     {
+        Show();
+        if (_tray != null) _tray.Visible = false;
         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
         if (!_windowed) Bounds = Screen.FromHandle(Handle).Bounds;
-        Show();
         Activate();
         SetForegroundWindow(Handle);
         _web.Focus();
@@ -280,6 +304,7 @@ public sealed class MainForm : Form
             case "pickFile":
                 var kind = Field("kind");
                 await Task.Yield(); // janela modal dentro de um evento do WebView2 pode travar
+                if (kind == "folder") return PickFolder();
                 return PickFile(kind);
             case "fetchArt":
                 var game = Target();
@@ -317,13 +342,13 @@ public sealed class MainForm : Form
             case "launch":
                 var launched = Target();
                 if (_runner.Running?.Id == launched.Id) { Resume(); return Games(); }
-                _runner.Launch(launched);
+                if (!string.IsNullOrWhiteSpace(launched.PreCommand))
+                    await ProcessLauncher.RunCommandAsync(launched.PreCommand, FolderForCommands(launched), TimeSpan.FromSeconds(60));
+                _runner.Launch(launched, data.TryGetProperty("launcher", out var via) && via.GetBoolean());
                 launched.LastPlayed = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 _store.SaveGames();
                 return Games();
-            case "openLauncher":
-                GameRunner.OpenLauncher(Target());
-                return new { };
+
             case "openFolder":
                 var folder = GameRunner.Folder(Target(), _store)
                     ?? throw new InvalidOperationException("Não achei a pasta deste jogo.");
@@ -340,7 +365,7 @@ public sealed class MainForm : Form
             case "closeGame":
                 if (!_runner.CloseGame()) throw new InvalidOperationException("Não achei a janela do jogo para fechar.");
                 // mostra o jogo: se ele perguntar se quer salvar, a pergunta fica à vista
-                if (_runner.Focus() && _store.Settings.MinimizeOnPlay) WindowState = FormWindowState.Minimized;
+                if (_runner.Focus() && ModeFor(_playing) != "keep") WindowState = FormWindowState.Minimized;
                 return new { };
             case "minimize":
                 WindowState = FormWindowState.Minimized;
@@ -386,6 +411,14 @@ public sealed class MainForm : Form
 
     internal static string CurrentVersion => Application.ProductVersion.Split('+')[0];
 
+    private object PickFolder()
+    {
+        using var dialog = new FolderBrowserDialog { UseDescriptionForTitle = true, Description = "Pasta de início do jogo" };
+        var ok = dialog.ShowDialog(this) == DialogResult.OK;
+        _web.Focus();
+        return ok ? new { path = dialog.SelectedPath } : new { };
+    }
+
     private object PickFile(string kind)
     {
         using var dialog = new OpenFileDialog
@@ -414,14 +447,20 @@ public sealed class MainForm : Form
         return string.IsNullOrEmpty(product) || generic.Any(g => product.Contains(g, StringComparison.OrdinalIgnoreCase)) ? fromFile : product;
     }
 
+    private string? FolderForCommands(Game game) =>
+        Directory.Exists(game.WorkDir) ? game.WorkDir : GameRunner.Folder(game, _store);
+
     private void Resume()
     {
         if (!_runner.Focus()) throw new InvalidOperationException("Não achei a janela do jogo.");
-        if (_store.Settings.MinimizeOnPlay) WindowState = FormWindowState.Minimized;
+        var mode = ModeFor(_playing);
+        if (mode == "tray") HideToTray();
+        else if (mode != "keep") WindowState = FormWindowState.Minimized;
     }
 
     private void OnGameStarted(Game game)
     {
+        _playing = game;
         Send("gameStarted", new { id = game.Id });
         _sinceStart.Restart();
         _handoff.Start();
@@ -432,6 +471,8 @@ public sealed class MainForm : Form
         game.PlayMinutes += minutes;
         game.LastPlayed = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         _store.SaveGames();
+        if (!string.IsNullOrWhiteSpace(game.PostCommand))
+            _ = ProcessLauncher.RunCommandAsync(game.PostCommand, FolderForCommands(game));
         _handoff.Stop();
         if (interrupted) return; // outro jogo foi aberto por cima: só guarda o tempo
         if (_store.Settings.ReturnOnExit) Restore();
@@ -470,6 +511,7 @@ public sealed class MainForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         UnregisterHotKey(Handle, 1);
+        _tray?.Dispose();
         _controllers.Dispose();
         base.OnFormClosed(e);
     }

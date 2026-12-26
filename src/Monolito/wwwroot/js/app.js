@@ -14,6 +14,7 @@ const ICON = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   play: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z" fill="currentColor"/>',
   music: '<path d="M9 18V6l11-2v12"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
+  launcher: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M10 17l5-5M11 12h4v4"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>'
 };
 const icon = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[n]}</svg>`;
@@ -129,7 +130,7 @@ function setBackground(item) {
 let shownKey = '';
 function renderHero() {
   const item = current();
-  const key = JSON.stringify([item.id || item.special, item.title, item.logo, item.playMinutes, item.lastPlayed, state.running === item.id]);
+  const key = JSON.stringify([item.id || item.special, item.title, item.logo, item.playMinutes, item.lastPlayed, state.running === item.id, !!item.launcherPath]);
   setBackground(item);
   if (key === shownKey) return;
   shownKey = key;
@@ -151,6 +152,12 @@ function renderHero() {
   $('#herosub').textContent = item.special ? `${tabGames().length} jogos · cadastre novos aqui`
     : item.logo ? '' : sourceName(item);
   $('#play').textContent = item.special ? 'Abrir' : playing ? 'Continuar' : 'Jogar';
+  if (!item.special && item.launcherPath) {
+    const mark = el('i', 'haslauncher');
+    mark.title = 'Tem launcher próprio';
+    mark.innerHTML = icon('launcher');
+    $('#play').append(mark);
+  }
   $('#more').style.display = item.special ? 'none' : '';
   if (item.special) state.actIndex = 0;
   const time = $('#time');
@@ -195,7 +202,7 @@ function activate(item) {
   launch(item);
 }
 
-async function launch(game) {
+async function launch(game, launcher = false) {
   if (launch.busy) return;
   if (state.running === game.id) return ask('resume');
   launch.busy = true;
@@ -210,12 +217,12 @@ async function launch(game) {
   const pic = el('div', 'pic');
   picture(game, pic);
   // o círculo fecha até ficar tudo preto, como se o jogo estivesse tomando a tela
-  ov.root.append(pic, el('p', '', `Abrindo ${game.title}…`), el('div', 'iris'));
+  ov.root.append(pic, el('p', '', launcher ? `Abrindo o launcher de ${game.title}…` : `Abrindo ${game.title}…`), el('div', 'iris'));
   try {
-    const r = await Bridge.call('launch', { id: game.id });
+    const r = await Bridge.call('launch', { id: game.id, launcher });
     if (r.games) refresh(r.games);
     // se o jogo nunca aparecer (link de site, por exemplo), a tela volta sozinha
-    setTimeout(() => closeOverlay(ov), /^https?:/i.test(game.path || '') ? 5000 : 30000);
+    setTimeout(() => closeOverlay(ov), /^https?:/i.test((launcher ? game.launcherPath : game.path) || '') ? 5000 : 30000);
   } catch (e) {
     closeOverlay(ov);
     toast(e.message);
@@ -408,7 +415,7 @@ function openOptions(game) {
   const playing = state.running === game.id;
   const first = item(ov, side, playing ? 'Continuar jogando' : 'Jogar', '', () => { done(); launch(game); });
   if (playing) item(ov, side, 'Fechar o jogo', '', () => confirmBox(`Fechar "${game.title}"? O que não foi salvo no jogo pode se perder.`, 'Fechar o jogo', () => { done(); ask('closeGame'); }), 'danger');
-  if (game.launcherPath) item(ov, side, 'Abrir launcher', '', () => { done(); ask('openLauncher', { id: game.id }); });
+  if (game.launcherPath) item(ov, side, 'Abrir launcher', '', () => { done(); launch(game, true); });
   item(ov, side, 'Informações do jogo', '', () => { done(); openInfo(game); });
   if (canFolder(game)) item(ov, side, 'Abrir pasta do jogo', '', () => { done(); ask('openFolder', { id: game.id }); });
   item(ov, side, game.favorite ? 'Tirar dos favoritos' : 'Favoritar', '', () => save({ favorite: !game.favorite }));
@@ -458,7 +465,7 @@ function openInfo(game) {
     return b;
   };
   const first = button(state.running === game.id ? 'Continuar' : 'Jogar', () => { closeOverlay(ov); launch(game); });
-  if (game.launcherPath) button('Abrir launcher', () => ask('openLauncher', { id: game.id }));
+  if (game.launcherPath) button('Abrir launcher', () => { closeOverlay(ov); launch(game, true); });
   if (canFolder(game)) button('Abrir pasta', () => ask('openFolder', { id: game.id }));
   text.append(stats, where, buttons);
   box.append(icon_, text);
@@ -471,19 +478,79 @@ function openInfo(game) {
 }
 
 /* ---------- Cadastro / edição ---------- */
-function textField(ov, parent, label, value, onChange) {
+function textField(ov, parent, label, value, onChange, multiline = false) {
   parent.append(el('div', 'lbl', label));
-  const input = el('input', 'field');
+  const input = el(multiline ? 'textarea' : 'input', 'field');
   input.value = value || '';
   input.spellcheck = false;
   input.oninput = () => onChange(input.value);
   focusable(ov, input, () => {
-    if (state.device !== 'key') openKeyboard(label, input.value, v => { input.value = v; onChange(v); });
+    if (state.device !== 'key') openKeyboard(label, input.value, v => { input.value = v; onChange(v); }, null, multiline);
     else input.focus();
   });
   input.onmousemove = null;
   parent.append(input);
   return input;
+}
+
+// lista suspensa: abre as opções do lado e devolve a escolhida
+function choose(title, options, current, pick) {
+  const ov = openOverlay({ cls: 'shadow', hints: [['ok', 'Escolher'], ['back', 'Voltar']] });
+  const side = el('div', 'side');
+  side.append(el('h3', '', title));
+  ov.root.append(side);
+  let selected;
+  for (const [value, label] of options) {
+    const on = value === current;
+    const row = item(ov, side, label, on ? '✓' : '', () => { closeOverlay(ov); pick(value); });
+    if (on || !selected) selected = row;
+  }
+  setFocus(ov, selected, true);
+}
+
+const PRIORITIES = [['', 'Normal'], ['above', 'Acima do normal'], ['high', 'Alta']];
+const BEHAVIORS = [['', 'Como nas Configurações'], ['keep', 'Manter aberto'], ['minimize', 'Minimizar'], ['tray', 'Ocultar na bandeja'], ['close', 'Fechar o Monólito']];
+const ADVANCED = ['env', 'runAsAdmin', 'priority', 'onLaunch', 'watchProcess', 'preCommand', 'postCommand'];
+
+// uma linha que abre e fecha um grupo de campos
+function fold(ov, parent, label, open, fill) {
+  const row = item(ov, parent, label, '', () => { open = !open; draw(); }, 'fold');
+  const box = el('div', 'box');
+  parent.append(box);
+  const draw = () => {
+    row.value_.textContent = open ? '▾' : '▸';
+    box.textContent = '';
+    box.hidden = !open;
+    if (open) fill(box);
+  };
+  draw();
+}
+
+// linha de lista suspensa ligada a um campo do jogo
+function dropdown(ov, parent, label, g, key, options) {
+  const name = () => (options.find(o => o[0] === (g[key] || '')) || options[0])[1];
+  const row = item(ov, parent, label, name(), () => choose(label, options, g[key] || '', v => { g[key] = v || null; row.value_.textContent = name(); }));
+  return row;
+}
+
+function advancedFields(ov, box, g, imported) {
+  if (!imported) {
+    const env = textField(ov, box, 'Variáveis de ambiente, uma por linha (NOME=valor)', g.env, v => g.env = v, true);
+    env.placeholder = 'DXVK_STATE_CACHE_PATH=D:\\cache';
+    const admin = item(ov, box, 'Executar como administrador', g.runAsAdmin ? 'Sim' : 'Não', () => {
+      g.runAsAdmin = !g.runAsAdmin;
+      admin.value_.textContent = g.runAsAdmin ? 'Sim' : 'Não';
+    });
+    box.append(el('p', 'hint', 'Como administrador o Windows pede confirmação a cada abertura, e o Monólito não consegue voltar ao jogo nem fechá-lo.'));
+  }
+  dropdown(ov, box, 'Prioridade do processo', g, 'priority', PRIORITIES);
+  dropdown(ov, box, 'Ao abrir o jogo, o Monólito', g, 'onLaunch', BEHAVIORS);
+  textField(ov, box, 'Processo do jogo, se o arquivo acima abre outro (ex.: jogo.exe)', g.watchProcess, v => g.watchProcess = v);
+  fold(ov, box, 'Ações antes e depois do jogo', !!(g.preCommand || g.postCommand), inner => {
+    textField(ov, inner, 'Antes de abrir (espera terminar, até 60 s)', g.preCommand, v => g.preCommand = v);
+    textField(ov, inner, 'Depois de fechar', g.postCommand, v => g.postCommand = v);
+    inner.append(el('p', 'hint', 'O comando de depois só roda se o Monólito continuar aberto.'));
+  });
 }
 
 function openEditor(original) {
@@ -518,7 +585,7 @@ function openEditor(original) {
 
   let covers;
   // campo de arquivo com o botão "Procurar" do lado
-  const fileField = (parent, label, key, picked) => {
+  const fileField = (parent, label, key, picked, kind = 'exe') => {
     const input = textField(ov, parent, label, g[key], v => g[key] = v);
     const row = el('div', 'filerow');
     parent.insertBefore(row, input);
@@ -528,7 +595,7 @@ function openEditor(original) {
     input.addEventListener('blur', showEnd);
     showEnd();
     item(ov, row, 'Procurar…', '', async () => {
-      const r = await Bridge.call('pickFile', { kind: 'exe' });
+      const r = await Bridge.call('pickFile', { kind });
       if (!r.path) return;
       g[key] = input.value = r.path;
       showEnd();
@@ -548,6 +615,7 @@ function openEditor(original) {
       covers.search();
     });
     textField(ov, form, 'Linha de comando (opcional)', g.args, v => g.args = v);
+    fileField(form, 'Pasta de início (opcional; vazio usa a pasta do arquivo)', 'workDir', null, 'folder');
 
     let hasLauncher = !!g.launcherPath;
     const toggle = item(ov, form, 'O jogo tem launcher próprio', hasLauncher ? 'Sim' : 'Não', () => {
@@ -569,6 +637,8 @@ function openEditor(original) {
     ov.hasLauncher = () => hasLauncher;
   }
 
+  fold(ov, form, 'Opções avançadas', false, box => advancedFields(ov, box, g, imported));
+
   section('Imagens');
   covers = coverPicker(ov, form, g, draw);
   form.append(covers.picks);
@@ -577,6 +647,8 @@ function openEditor(original) {
     g.title = g.title.trim();
     if (!g.title) return toast('Digite o nome');
     if (!imported && !g.path?.trim()) return toast('Escolha o arquivo do jogo');
+    const bad = (g.env || '').split('\n').map(l => l.trim()).find(l => l && !l.startsWith('#') && l.indexOf('=') < 1);
+    if (bad) return toast(`Variável sem “=”: ${bad}`);
     if (ov.hasLauncher && !ov.hasLauncher()) g.launcherPath = g.launcherArgs = null;
     else if (ov.hasLauncher && !g.launcherPath?.trim()) return toast('Escolha o arquivo do launcher');
     const r = await Bridge.call('saveGame', g);
@@ -691,7 +763,7 @@ function coverPicker(ov, panel, g, changed) {
 }
 
 /* ---------- Teclado virtual ---------- */
-function openKeyboard(label, initial, done, onType) {
+function openKeyboard(label, initial, done, onType, multiline = false) {
   let text = initial || '', upper = !text;
   const ov = openOverlay({ cls: 'shadow', hints: [['ok', 'Digitar'], ['search', 'Apagar'], ['options', 'Concluir'], ['back', 'Fechar']] });
   const box = el('div', 'osk');
@@ -724,6 +796,7 @@ function openKeyboard(label, initial, done, onType) {
   ov.erase = () => { text = text.slice(0, -1); show(); };
   ov.finish = () => { done?.(text.trim()); closeOverlay(ov); };
   key(row, 'Apagar', ov.erase, 'wide');
+  if (multiline) key(row, 'Nova linha', () => { text += '\n'; upper = true; }, 'wide');
   key(row, 'Concluir', ov.finish, 'wide');
   box.append(row);
   ov.type = ch => { text += ch; show(); };

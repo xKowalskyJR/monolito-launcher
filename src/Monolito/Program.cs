@@ -11,6 +11,13 @@ internal static class Program
             return i >= 0 && i + 1 < args.Length ? args[i + 1] : null;
         }
 
+        // ajudante elevado: abre um jogo que pede administrador e sai
+        if (Option(ProcessLauncher.ElevatedSwitch) is { } request)
+        {
+            Environment.ExitCode = ProcessLauncher.RunElevated(request);
+            return;
+        }
+
         // --controle arquivo.txt: mostra o que o launcher enxerga dos controles
         if (Option("--controle") is { } log)
         {

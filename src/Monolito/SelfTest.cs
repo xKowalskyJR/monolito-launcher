@@ -111,6 +111,8 @@ public sealed class SelfTest(MainForm form, string output)
         Check("vdf: texto truncado não trava", Vdf.Parse("\"A\" { \"b\" ").Count == 1);
         Check("steam: ignora ferramentas", Steam.IsTool("228980", "Steamworks Common Redistributables") && !Steam.IsTool("730", "Counter-Strike 2"));
 
+        LaunchOptions();
+
         var epic = Path.Combine(output, "epic");
         Directory.CreateDirectory(epic);
         File.WriteAllText(Path.Combine(epic, "a.item"), JsonSerializer.Serialize(new { AppName = "x", DisplayName = "Jogo X", CatalogNamespace = "n", CatalogItemId = "c", InstallLocation = "C:/J", MainGameAppName = "x" }));
@@ -133,6 +135,34 @@ public sealed class SelfTest(MainForm form, string output)
         Check("biblioteca: desinstalado some da lista mas é lembrado", store.Visible.All(g => g.Id != "epic-x") && store.Find("epic-x") != null);
         File.WriteAllText(Path.Combine(dir, "library.json"), "{quebrado");
         Check("biblioteca: arquivo corrompido vira cópia", new Store(dir).Games.Count == 0 && Directory.GetFiles(dir, "library.json.corrompido-*").Length == 1);
+    }
+
+    private void LaunchOptions()
+    {
+        var env = ProcessLauncher.ParseEnv("# nota\r\nA=1\r\n B = \"com espaço\" \r\nC=x=y\r\n");
+        Check("abrir: lê as variáveis de ambiente", env.Count == 3 && env["A"] == "1" && env["B"] == "com espaço" && env["C"] == "x=y");
+        var old = JsonSerializer.Deserialize<Game>("""{"id":"a","title":"Antigo","path":"C:\\a.exe"}""", Store.Json)!;
+        Check("abrir: jogo antigo carrega com os padrões", old is { WorkDir: null, Env: null, RunAsAdmin: false, Priority: null, OnLaunch: null, WatchProcess: null });
+
+        // .bat direto, com pasta de início, variável, argumento com aspas; e o mesmo pelo ajudante de administrador
+        var dir = Directory.CreateDirectory(Path.Combine(output, "abrir com espaço")).FullName;
+        var start = Directory.CreateDirectory(Path.Combine(dir, "pasta de inicio")).FullName;
+        var bat = Path.Combine(dir, "jogo teste.bat");
+        var result = Path.Combine(dir, "resultado.txt");
+        File.WriteAllText(bat, $"@chcp 65001>nul\r\n@echo %MONO_TESTE%^|%CD%^|%~1> \"{result}\"\r\n", new UTF8Encoding(false));
+        var request = new StartRequest(bat, "\"um dois\"", start, ProcessLauncher.ParseEnv("MONO_TESTE=ok"), "above");
+        bool Ran() => File.Exists(result) && File.ReadAllText(result).Trim() == $"ok|{start}|um dois";
+        using (var p = ProcessLauncher.Start(request, false)) p?.WaitForExit(10000);
+        Check("abrir: variáveis, pasta de início e aspas chegam ao programa", Ran());
+        File.Delete(result);
+        var code = ProcessLauncher.RunElevated(ProcessLauncher.Encode(request));
+        for (var i = 0; i < 50 && !Ran(); i++) Thread.Sleep(100);
+        Check("abrir: o ajudante de administrador recebe os mesmos dados", code == 0 && Ran());
+
+        var ping = Path.Combine(Environment.SystemDirectory, "PING.EXE");
+        using var high = ProcessLauncher.Start(new StartRequest(ping, "-n 3 127.0.0.1", dir, new() { ["MONO_TESTE"] = "1" }, "high"), false)!;
+        Check("abrir: aplica a prioridade alta", high.PriorityClass == System.Diagnostics.ProcessPriorityClass.High);
+        high.Kill();
     }
 
     private async Task Interface()
@@ -263,19 +293,32 @@ public sealed class SelfTest(MainForm form, string output)
         await Js($"openOptions(state.games.find(g => g.id === '{mine.Id}'))");
         Check("launcher próprio: aparece Abrir launcher no menu", await True("[...document.querySelectorAll('.side .item')].some(b => b.textContent === 'Abrir launcher')"));
         await Press("back");
-        await Js($"Bridge.call('openLauncher', {{ id: '{mine.Id}' }})");
-        Check("launcher próprio: abre com a linha de comando dele", await Until(() => File.Exists(marker), 10) && File.ReadAllText(marker).Trim() == "-do-launcher");
+
         await Js($"state.device = 'key'; openEditor(state.games.find(g => g.id === '{mine.Id}'))");
         await Task.Delay(700);
-        Check("editar: mostra os campos do launcher e a prévia", await True("document.querySelectorAll('.editor input.field').length === 5 && document.querySelector('.preview strong').textContent === 'Com launcher'"));
+        Check("editar: mostra os campos do launcher e a prévia", await True("document.querySelectorAll('.editor input.field').length === 6 && document.querySelector('.preview strong').textContent === 'Com launcher'"));
         await Shot("09a-editar");
         await Press("right", "right", "right");
         Check("editar: direita chega no Salvar", await True("document.querySelector('.editor .group .item.focus')"));
         await Press("left");
         Check("editar: esquerda volta para o formulário", await True("document.querySelector('.editor .form .focus')"));
+        const string Row = "[...document.querySelectorAll('.editor .item')].find(b => b.textContent.startsWith('{0}'))";
+        await Js(string.Format(Row, "Opções avançadas") + ".click()");
+        Check("avançadas: abre com variáveis, administrador, prioridade e processo", await True("document.querySelector('.editor textarea') && /administrador/.test(document.querySelector('.editor .box:not([hidden])').textContent) && /Prioridade/.test(document.querySelector('.editor .form').textContent)"));
+        await Js(string.Format(Row, "Prioridade") + ".click()");
+        Check("avançadas: a prioridade abre uma lista", await True("[...document.querySelectorAll('.side .item')].map(b => b.firstChild.textContent).join() === 'Normal,Acima do normal,Alta'"));
+        await Press("down", "down", "ok");
+        await Js(string.Format(Row, "Ao abrir o jogo") + ".click()");
+        await Press("down", "down", "down", "ok");
+        await Js("const a = document.querySelector('.editor textarea'); a.value = 'A=1\\nB=dois'; a.oninput()");
+        await Js(string.Format(Row, "Ações antes") + ".click()");
+        await Js("document.querySelector('.editor textarea').scrollIntoView()");
+        await Task.Delay(700);
+        await Shot("09a2-avancadas");
         await Js("[...document.querySelectorAll('.editor .item')].find(b => /launcher próprio/.test(b.textContent)).click()");
         await Press("options");
         Check("editar: desmarcar o launcher e salvar tira a opção", await WaitFor($"!overlays.length && !state.games.find(g => g.id === '{mine.Id}').launcherPath", 5));
+        Check("avançadas: salvam junto do jogo", new Store(form.Store.DataDir).Find(mine.Id) is { Priority: "high", OnLaunch: "tray", Env: "A=1\nB=dois", RunAsAdmin: false });
         form.Store.Games.RemoveAll(g => g.Id == mine.Id);
         form.Store.SaveGames();
         await Js($"refresh({JsonSerializer.Serialize(form.Store.Visible, Store.Json)})");
@@ -576,11 +619,29 @@ public sealed class SelfTest(MainForm form, string output)
             var target = Directory.CreateDirectory(Path.Combine(folder, Path.GetFileName(language)));
             File.Copy(texts, Path.Combine(target.FullName, "jogojanela.exe.mui"), true);
         }
-        var game = form.Store.Upsert(new Game { Title = "Jogo com janela", Path = exe });
+        // o launcher fica em outra pasta, recebe a linha de comando e abre o jogo
+        var launcherDir = Directory.CreateDirectory(Path.Combine(output, "launcher-falso")).FullName;
+        var launcher = Path.Combine(launcherDir, "launcher.bat");
+        var marker = Path.Combine(launcherDir, "aberto.txt");
+        File.Delete(marker);
+        File.WriteAllText(launcher, $"@echo %1> \"{marker}\"\r\n@start \"\" \"{exe}\"\r\n");
+        var before = Path.Combine(launcherDir, "antes.txt");
+        var after = Path.Combine(launcherDir, "depois.txt");
+        File.Delete(before);
+        File.Delete(after);
+        var game = form.Store.Upsert(new Game
+        {
+            Title = "Jogo com janela", Path = exe, LauncherPath = launcher, LauncherArgs = "-do-launcher",
+            OnLaunch = "tray", WatchProcess = "jogojanela.exe",
+            PreCommand = $"echo antes> \"{before}\"", PostCommand = $"echo depois> \"{after}\"",
+        });
         await Task.Delay(1600);
         await Js($"refresh({JsonSerializer.Serialize(form.Store.Visible, Store.Json)})");
-        await Js($"launch(state.games.find(g => g.id === '{game.Id}'))");
-        Check("jogo com janela abre e o launcher sai da frente", await Until(() => form.WindowState == FormWindowState.Minimized, 20));
+        await Js($"launch(state.games.find(g => g.id === '{game.Id}'), true)");
+        Check("launcher próprio: abre como um jogo e o Monólito sai da frente", await Until(() => form.WindowState == FormWindowState.Minimized, 20));
+        Check("ocultar na bandeja: a janela some", await Until(() => !form.Visible, 5));
+        Check("ação de antes rodou", File.Exists(before) && !File.Exists(after));
+        Check("launcher próprio: recebe a linha de comando dele", await Until(() => File.Exists(marker), 10) && File.ReadAllText(marker).Trim() == "-do-launcher");
         await Task.Delay(500);
         form.Restore();
         Check("voltando ao launcher o jogo aparece como jogando agora", await WaitFor($"state.running === '{game.Id}' && !document.querySelector('.launching:not(.leaving)')"));
@@ -588,6 +649,7 @@ public sealed class SelfTest(MainForm form, string output)
         await Task.Delay(600);
         await Shot("13-jogando-agora");
         Check("o botão vira Continuar", await True("document.querySelector('#play').textContent === 'Continuar'"));
+        Check("o botão mostra o selo de launcher", await True("document.querySelector('#play .haslauncher svg')"));
         await Press("control");
         Check("central mostra voltar ao jogo e fechar o jogo", await True("/Voltar ao jogo/.test(document.querySelector('.cc').textContent) && /Fechar o jogo/.test(document.querySelector('.cc').textContent)"));
         await Task.Delay(500);
@@ -598,6 +660,7 @@ public sealed class SelfTest(MainForm form, string output)
         form.Restore();
         await Task.Delay(500);
         await Js("ask('closeGame')");
-        Check("fechar o jogo encerra e o launcher volta", await Until(() => form.WindowState == FormWindowState.Normal && !form.Asleep, 20) && await WaitFor("!state.running", 20));
+        Check("fechar o jogo encerra e o launcher volta", await Until(() => form.Visible && form.WindowState == FormWindowState.Normal && !form.Asleep, 20) && await WaitFor("!state.running", 20));
+        Check("ação de depois rodou", await Until(() => File.Exists(after), 10));
     }
 }

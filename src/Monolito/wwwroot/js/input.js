@@ -16,9 +16,10 @@
       if (e.code === 'Backspace') { ov.erase(); return e.preventDefault(); }
       if (e.code === 'Enter') { ov.finish(); return e.preventDefault(); }
     }
-    const typing = document.activeElement?.tagName === 'INPUT';
+    const area = document.activeElement?.tagName === 'TEXTAREA';
+    const typing = area || document.activeElement?.tagName === 'INPUT';
     if (typing) {
-      if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+      if (e.code === 'Escape' || (!area && (e.code === 'Enter' || e.code === 'ArrowUp' || e.code === 'ArrowDown'))) {
         document.activeElement.blur();
         e.preventDefault();
         if (ov && (e.code === 'ArrowUp' || e.code === 'ArrowDown')) command(keys[e.code]);

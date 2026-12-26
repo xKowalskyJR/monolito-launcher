@@ -49,6 +49,9 @@ body.covered #home{opacity:0;transform:scale(.98);pointer-events:none}
 #herosub{position:absolute;left:150px;bottom:232px;font-size:18px;opacity:.8;text-shadow:0 1px 6px #000}
 #actions{position:absolute;left:148px;bottom:157px;display:flex;gap:14px;align-items:center}
 #play{width:272px;height:60px;border-radius:30px;background:#ffffff24;font-size:25px;font-weight:600;transition:transform .2s var(--ease),background .2s,color .2s}
+#play{position:relative}
+.haslauncher{position:absolute;right:20px;top:50%;width:17px;height:17px;margin-top:-8.5px;opacity:.6}
+.haslauncher svg{display:block;width:100%;height:100%}
 #more{width:60px;height:60px;border-radius:50%;background:#ffffff24;letter-spacing:1px;font-size:14px;transition:transform .2s var(--ease),background .2s,color .2s}
 #play.focus,#more.focus{background:#fff;color:#111;transform:scale(1.05);box-shadow:0 0 0 3px #0008,0 0 0 6px #fff}
 #time{position:absolute;right:84px;bottom:150px;display:flex;gap:18px;align-items:center;min-width:250px;padding:18px 28px 18px 20px;border-radius:18px;background:linear-gradient(135deg,#161b2ae6,#0c0f18e6);border:1px solid #ffffff1f;box-shadow:0 14px 36px #0007;backdrop-filter:blur(14px)}
@@ -251,8 +254,11 @@ body:has(.ov.launching:not(.leaving)) :is(#hints,#ver,#toast,#padtoast){opacity:
 .filerow input{flex:1;min-width:0}
 .item.small{width:auto;min-height:52px;font-size:18px;justify-content:center}
 .item.small span:last-child,.editor aside .item span:last-child{display:none}
-.launcherbox{display:flex;flex-direction:column;gap:8px;flex:none;padding:14px 18px 18px;border-radius:16px;border:1px solid #ffffff24;background:#ffffff08}
-.launcherbox[hidden]{display:none}
+.launcherbox,.editor .box{display:flex;flex-direction:column;gap:8px;flex:none;padding:14px 18px 18px;border-radius:16px;border:1px solid #ffffff24;background:#ffffff08}
+.launcherbox[hidden],.editor .box[hidden]{display:none}
+textarea.field{height:120px;flex:none;resize:none;padding:12px 22px;font:inherit;font-size:19px;line-height:1.5;width:100%;border-radius:12px;border:2px solid transparent;background:#ffffff14;color:#fff;outline:0;user-select:text}
+textarea.field.focus,textarea.field:focus{border-color:#fff;background:#ffffff26}
+.osk .out{white-space:pre-wrap}
 .editor aside{width:400px;flex:none;display:flex;flex-direction:column;gap:14px}
 .preview{position:relative;height:430px;border-radius:22px;overflow:hidden;background:#141926;border:1px solid #ffffff1f;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:14px;padding:28px}
 .preview .bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}

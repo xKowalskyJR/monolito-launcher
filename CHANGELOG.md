@@ -1,5 +1,11 @@
 # Versões
 
+## v1.9.0
+- Como abrir: pasta de início, além do arquivo e da linha de comando.
+- Opções avançadas: variáveis de ambiente, administrador, prioridade, o que o Monólito faz ao abrir (inclusive ocultar na bandeja), nome do processo do jogo e comandos antes e depois.
+- "Abrir launcher" abre como um jogo: círculo, o Monólito sai da frente e mostra "Jogando agora".
+- Selo pequeno no botão Jogar dos jogos que têm launcher.
+
 ## v1.8.0
 - Tela de editar jogo refeita, com prévia do jogo e Salvar sempre à vista.
 - Jogo com launcher próprio: o Jogar abre o arquivo do jogo com a linha de comando, e "Abrir launcher" fica no menu.

@@ -14,6 +14,14 @@ public sealed class Game
     public string? InstallDir { get; set; }
     public string? LauncherPath { get; set; } // launcher próprio do jogo, aberto à parte
     public string? LauncherArgs { get; set; }
+    public string? WorkDir { get; set; }      // pasta de início; vazio = a do executável
+    public string? Env { get; set; }          // uma variável NOME=valor por linha
+    public bool RunAsAdmin { get; set; }
+    public string? Priority { get; set; }     // null | above | high
+    public string? OnLaunch { get; set; }     // null (usa Configurações) | keep | minimize | tray | close
+    public string? WatchProcess { get; set; } // processo que é o jogo de verdade
+    public string? PreCommand { get; set; }
+    public string? PostCommand { get; set; }
     public string? Cover { get; set; }
     public string? Hero { get; set; }
     public string? Logo { get; set; }
@@ -109,7 +117,15 @@ public sealed class Store
             game.Args = incoming.Args?.Trim();
             game.LauncherPath = incoming.LauncherPath?.Trim().Trim('"');
             game.LauncherArgs = incoming.LauncherArgs?.Trim();
+            game.WorkDir = incoming.WorkDir?.Trim().Trim('"');
+            game.Env = incoming.Env?.Trim();
+            game.RunAsAdmin = incoming.RunAsAdmin;
         }
+        game.Priority = incoming.Priority;
+        game.OnLaunch = incoming.OnLaunch;
+        game.WatchProcess = incoming.WatchProcess?.Trim().Trim('"');
+        game.PreCommand = incoming.PreCommand?.Trim();
+        game.PostCommand = incoming.PostCommand?.Trim();
         game.Cover = incoming.Cover;
         game.Hero = incoming.Hero;
         game.Logo = incoming.Logo;
