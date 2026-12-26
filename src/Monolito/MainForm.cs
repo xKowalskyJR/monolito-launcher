@@ -155,6 +155,7 @@ public sealed class MainForm : Form
     private void HandOff()
     {
         _handoff.Stop();
+        TopMost = false;
         Send("handoff", new { });
         switch (ModeFor(_playing))
         {
@@ -684,6 +685,8 @@ public sealed class MainForm : Form
         _break.Start();
         if (_store.Settings.PadLight) _controllers.SetLight(PadLight.Of(game, _store.ArtDir));
         Send("gameStarted", new { id = game.Id });
+        // jogo que abre rápido não passa na frente da animação: o launcher fica por cima até entregar a tela
+        if (ModeFor(game) != "keep") TopMost = true;
         _sinceStart.Restart();
         _handoff.Start();
     }
@@ -696,6 +699,7 @@ public sealed class MainForm : Form
         if (!string.IsNullOrWhiteSpace(game.PostCommand))
             _ = ProcessLauncher.RunCommandAsync(game.PostCommand, FolderForCommands(game));
         _handoff.Stop();
+        TopMost = false;
         if (interrupted) return; // outro jogo foi aberto por cima: só guarda o tempo
         _break.Stop();
         Notice?.Close();

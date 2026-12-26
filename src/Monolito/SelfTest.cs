@@ -860,9 +860,11 @@ public sealed class SelfTest(MainForm form, string output)
         await Task.Delay(100);
         await Shot("12-abrindo");
 
+        Check("enquanto abre, o launcher fica por cima do jogo", await Until(() => form.TopMost, 1));
         var minimized = false;
         for (var i = 0; i < 150 && !minimized; i++, await Task.Delay(100))
             minimized = form.WindowState == FormWindowState.Minimized;
+        Check("depois de entregar a tela, não fica mais por cima", await Until(() => !form.TopMost, 5));
         Check("jogo abre e o launcher vai para a bandeja (padrão)", minimized && await Until(() => !form.Visible, 5));
 
         var asleep = false;

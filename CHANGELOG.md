@@ -1,5 +1,9 @@
 # Versões
 
+## v1.13.1
+- Jogo que abre rápido não passa mais na frente da animação de abertura.
+- As capas não mudam mais de qualidade ao ir da capa para o botão Jogar.
+
 ## v1.13.0
 - Ao abrir um jogo, o launcher vai para a bandeja em vez de ficar na barra de tarefas.
 - Na bandeja, a tela do launcher passa a dormir de verdade.
