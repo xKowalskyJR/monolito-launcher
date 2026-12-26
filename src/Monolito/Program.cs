@@ -73,6 +73,6 @@ internal static class Program
         controllers.Start();
         Thread.Sleep(4000);
         File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(
-            new { changes, controllers.Reports, controllers.Understood, controllers.LastReportId, state = controllers.Snapshot() }, Store.Json));
+            new { changes, controllers.Reports, controllers.Understood, controllers.LastReportId, raw = controllers.Raw, state = controllers.Snapshot() }, Store.Json));
     }
 }

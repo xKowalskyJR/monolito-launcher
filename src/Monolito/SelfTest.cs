@@ -231,6 +231,12 @@ public sealed class SelfTest(MainForm form, string output)
         _report.AppendLine($"     medida: tela pronta em {(DateTime.Now - System.Diagnostics.Process.GetCurrentProcess().StartTime).TotalMilliseconds:0} ms");
         // espera as capas que vêm da internet
         await Task.Delay(6000);
+        if (Environment.GetEnvironmentVariable("MONOLITO_SO") == "central")
+        {
+            await CentralScreen();
+            File.WriteAllText(Path.Combine(output, "report.txt"), _report.ToString());
+            Environment.Exit(_errors.Count == 0 && !_report.ToString().Contains("FALHA") ? 0 : 1);
+        }
         // MONOLITO_MEDIR=1 mede processador e memória (leva mais de um minuto)
         if (Environment.GetEnvironmentVariable("MONOLITO_MEDIR") != null) await Measure();
         _report.AppendLine("     jogos encontrados: " + string.Join(", ", form.Store.Visible.Where(g => g.Type == "game").Select(g => g.Title)));
@@ -442,6 +448,9 @@ public sealed class SelfTest(MainForm form, string output)
         Check("relatório desconhecido é ignorado", Controllers.ParseSony(new byte[78], true, true) == null);
         var charged = new byte[78];
         charged[0] = 0x31; charged[2] = charged[3] = 128; charged[9] = 8; charged[54] = 0x17;
+        Check("mesmo controle no cabo e no Bluetooth aparece uma vez, pelo cabo", Controllers.Unique(
+            [new PadDevice("bt", "ps", "DualSense") { Wireless = true, Serial = "a" }, new PadDevice("usb", "ps", "DualSense") { Serial = "a" }, new PadDevice("x", "xbox", "Controle Xbox")])
+            is [{ Key: "usb" }, { Key: "x" }]);
         Check("dualsense: lê a bateria e se está carregando", Controllers.ParseSony(charged, true, true) is { Battery: 75, Charging: true });
         var novo = Path.Combine(output, "troca-novo");
         var velho = Path.Combine(output, "troca-velho");
@@ -585,12 +594,30 @@ public sealed class SelfTest(MainForm form, string output)
         await Pad([], 0, [700, 600]);
         await Pad([]);
         Check("touchpad: deslizar para baixo vai ao botão Jogar", await True("state.zone === 'actions'"));
-        await Js("state.zone = 'row'; state.index = 0; render()");
+        await CentralScreen();
         await Js("Bridge.emit('active', { on: false })");
         await Tap(15);
         Check("controle: ignorado quando o launcher está sem foco (Alt+Tab)", await True("state.index === 0"));
         await Js("Bridge.emit('active', { on: true }); state.device = 'key'; renderHints()");
         Check("janela sem borda e não fica por cima de outras (Alt+Tab livre)", !form.TopMost && form.FormBorderStyle == FormBorderStyle.None);
+    }
+
+    private async Task CentralScreen()
+    {
+        form.SendPad(new PadSnapshot("ps", [], [0, 0], null, [new PadDevice("t2", "ps", "DualSense") { Wireless = true, Battery = 75 }]));
+        await Press("control");
+        Check("central: cartão do controle com bateria", await True("/DualSense.*sem fio.*75%/.test(document.querySelector('.ccpad')?.textContent) && document.querySelectorAll('.level i.on').length === 8"));
+        form.SendPad(new PadSnapshot("ps", [], [0, 0], null, [new PadDevice("t2", "ps", "DualSense") { Battery = 5, Charging = true }]));
+        Check("central: atualiza ao ligar o cabo com a tela aberta", await WaitFor("/no cabo.*5%.*Carregando/.test(document.querySelector('.ccpad')?.textContent)", 3));
+        await Task.Delay(700);
+        await Shot("07b-central-controle");
+        var zone = await Js("state.zone + state.index");
+        await Pad([], 0, [900, 200]);
+        await Pad([], 0, [900, 600]);
+        await Pad([], 0, [900, 900]);
+        await Pad([]);
+        Check("touchpad: deslizar para baixo fecha a central sem mexer na tela de trás", await WaitFor("!overlays.length", 3) && await Js("state.zone + state.index") == zone);
+        await Js("state.zone = 'row'; state.index = 0; render()");
     }
 
     private async Task Smoothness()

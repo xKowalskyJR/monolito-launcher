@@ -1,5 +1,10 @@
 # Versões
 
+## v1.11.0
+- Tela do botão PS refeita, com o controle em destaque e a bateria atualizando na hora.
+- Deslizar para baixo no touchpad fecha essa tela.
+- O mesmo controle no cabo e no Bluetooth não aparece mais duas vezes.
+
 ## v1.10.1
 - Com "Fechar o launcher" ao jogar, o tempo jogado continua sendo contado.
 

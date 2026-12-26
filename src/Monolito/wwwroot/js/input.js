@@ -69,6 +69,7 @@
   function onPad(s) {
     native = s;
     s.buttons.forEach(b => latched.add(b));
+    overlays.at(-1)?.pads?.();
     wake();
     if (s.buttons.length || s.touch || s.axes.some(Boolean)) busy();
     for (const p of s.pads) if (!known.has(p.key)) { known.add(p.key); device(p.kind); announce(p.key); }
@@ -79,12 +80,16 @@
     const [x, y] = s.touch;
     if (!swipe) { swipe = { x, y }; return; }
     const dx = x - swipe.x, dy = y - swipe.y;
+    if (swipe.done) return; // o gesto que fechou não anda pela tela de trás
     let cmd;
     if (Math.abs(dx) >= 230 && Math.abs(dx) > Math.abs(dy)) cmd = dx > 0 ? 'right' : 'left';
     else if (Math.abs(dy) >= 220) cmd = dy > 0 ? 'down' : 'up';
     if (!cmd) return;
     swipe = { x, y };
-    if (hostActive && $('#splash').classList.contains('gone')) command(cmd);
+    if (!hostActive || !$('#splash').classList.contains('gone')) return;
+    // na tela do botão PS, deslizar para baixo fecha
+    if (cmd === 'down' && overlays.at(-1)?.root.querySelector('.cc')) { swipe.done = true; cmd = 'back'; }
+    command(cmd);
   }
 
   function read(down) {

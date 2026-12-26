@@ -98,7 +98,7 @@ input.field.focus,input.field:focus{border-color:#fff;background:#ffffff26}
 .side h3{position:absolute;left:36px;right:30px;top:50px;font-size:24px;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @keyframes slide{from{transform:translateX(60px);opacity:0}}
 
-.cc{position:absolute;left:0;right:0;bottom:0;height:300px;background:linear-gradient(#0000,#05070df2 35%);display:flex;justify-content:center;align-items:flex-end;gap:26px;padding-bottom:84px;animation:up .3s var(--ease)}
+.cc{position:absolute;left:0;right:0;bottom:0;height:640px;background:linear-gradient(#0000,#05070df2 45%);display:flex;justify-content:center;align-items:flex-end;gap:26px;padding-bottom:84px;animation:up .3s var(--ease)}
 @keyframes up{from{transform:translateY(60px);opacity:0}}
 .ccb{width:118px;display:flex;flex-direction:column;align-items:center;gap:12px;font-size:15px;text-align:center}
 .ccb i{width:72px;height:72px;border-radius:50%;background:#ffffff1f;display:grid;place-items:center;transition:transform .18s var(--ease),background .18s,color .18s}
@@ -254,7 +254,24 @@ input.field.searchbar{position:absolute;left:100px;top:122px;width:800px}
 .info .stats{margin:18px 0 12px}
 .info .stat{flex:none;min-width:170px;background:#0c0f18cc}
 .info .where{margin:0 0 18px;font-size:14px;opacity:.6;max-width:900px;min-height:18px;overflow-wrap:anywhere;user-select:text}
-.ccinfo{position:absolute;left:0;right:0;bottom:222px;display:flex;justify-content:center;gap:34px;font-size:16px;opacity:.75;animation:fade .3s ease}
+.ccinfo{position:absolute;left:0;right:0;bottom:220px;display:flex;flex-direction:column;align-items:center;gap:16px;animation:up .34s var(--ease);pointer-events:none}
+.ccday{font-size:16px;opacity:.7}
+.ccpads{display:flex;gap:22px;justify-content:center;flex-wrap:wrap;max-width:1200px}
+.ccpad{display:flex;align-items:center;gap:28px;width:540px;padding:26px 34px;border-radius:26px;background:linear-gradient(180deg,#2a3145e6,#141926ee);border:1.5px solid #9fd8ff55;box-shadow:0 0 34px #5ab8ff33,0 22px 48px #0009,inset 0 0 30px #7cc8ff14}
+.ccpad .art{flex:none;width:210px;height:147px}
+.ccpad .ctl{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 0 14px #5ac8ff99)}
+.ccpad .about{flex:1;display:flex;flex-direction:column;gap:6px}
+.ccpad strong{font-size:27px;font-weight:600}
+.ccpad span{font-size:15px;color:#b9c4d8}
+.ccpad em{display:flex;align-items:baseline;gap:10px;margin-top:8px;font-style:normal;font-size:16px;color:#b9c4d8}
+.ccpad em b{font-size:40px;font-weight:300;line-height:1;color:#fff}
+.level{display:flex;gap:4px}
+.level i{flex:1;height:12px;border-radius:3px;background:#ffffff1c}
+.level i.on{background:#5dffa0}
+.level.low i.on{background:#ff6b6b}
+.level.charging i.on{animation:blink 1.6s ease-in-out infinite}
+.ccnone{font-size:20px;opacity:.6;padding:30px}
+.cchint{font-size:13px;opacity:.5}
 /* fora de foco tudo descansa; só esquecido na tela, o fundo continua */
 body.idle #bg .layer.on,body:is(.idle,.still) .tile.cur::before{animation-play-state:paused!important}
 /* durante o círculo é só preto: sem dicas nem versão por cima */

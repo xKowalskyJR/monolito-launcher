@@ -18,6 +18,7 @@ public sealed record PadDevice(string Key, string Kind, string Name) // Kind: ps
     public bool Wireless { get; init; }
     public int? Battery { get; init; }
     public bool Charging { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore] public string? Serial { get; init; } // endereço do controle; não vai para a tela
 }
 
 public sealed record PadSnapshot(string Kind, int[] Buttons, double[] Axes, int[]? Touch, PadDevice[] Pads);
@@ -34,6 +35,8 @@ public sealed class Controllers : IDisposable
     private volatile bool _stop;
     public volatile bool Idle; // launcher em segundo plano: lê o controle com menos frequência
     public int Reports, Understood, LastReportId; // diagnóstico (--controle)
+    /// <summary>Último relatório completo de cada controle Sony, para o diagnóstico.</summary>
+    public readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Raw = new();
 
     public event Action<PadSnapshot>? Changed;
 
@@ -58,8 +61,29 @@ public sealed class Controllers : IDisposable
                 if (state.TouchX is { } tx && state.TouchY is { } ty) touch ??= [tx, ty];
             }
             return new PadSnapshot(_kind, Enumerable.Range(0, 18).Where(i => (buttons & (1u << i)) != 0).ToArray(),
-                [x, y], touch, _pads.Values.Select(p => p.Device with { Battery = p.State.Battery, Charging = p.State.Charging }).ToArray());
+                [x, y], touch, Unique(_pads.Values.Select(p => p.Device with { Battery = p.State.Battery, Charging = p.State.Charging })));
         }
+    }
+
+    /// <summary>Um controle ligado no cabo continua pareado por Bluetooth: conta uma vez, pelo cabo.</summary>
+    public static PadDevice[] Unique(IEnumerable<PadDevice> pads) =>
+        pads.GroupBy(p => p.Serial ?? p.Key).Select(g => g.OrderBy(p => p.Wireless).First()).ToArray();
+
+    private static string? SerialOf(SafeFileHandle handle, bool dualSense, bool bluetooth)
+    {
+        var data = new byte[256];
+        if (bluetooth)
+        {
+            if (!Hid.HidD_GetSerialNumberString(handle, data, data.Length)) return null;
+            var text = System.Text.Encoding.Unicode.GetString(data).Split('\0')[0].ToLowerInvariant();
+            return text.Length == 12 ? text : null;
+        }
+        data = new byte[64];
+        data[0] = (byte)(dualSense ? 0x09 : 0x12);
+        if (!Hid.HidD_GetFeature(handle, data, data.Length)) return null;
+        var address = data.AsSpan(1, 6).ToArray();
+        Array.Reverse(address); // o controle manda o endereço de trás para a frente
+        return address.All(b => b == 0) ? null : Convert.ToHexString(address).ToLowerInvariant();
     }
 
     private void Update(PadDevice device, PadState state, SafeFileHandle? handle = null)
@@ -116,7 +140,7 @@ public sealed class Controllers : IDisposable
                 var dualSense = attributes.ProductId is 0x0CE6 or 0x0DF2;
                 new Thread(() =>
                 {
-                    ReadSony(path, handle, new PadDevice(path, "ps", name) { Wireless = bluetooth }, dualSense, bluetooth);
+                    ReadSony(path, handle, new PadDevice(path, "ps", name) { Wireless = bluetooth, Serial = SerialOf(handle, dualSense, bluetooth) }, dualSense, bluetooth);
                     lock (open) open.Remove(path);
                 }) { IsBackground = true, Name = "controle-" + name }.Start();
             }
@@ -144,6 +168,7 @@ public sealed class Controllers : IDisposable
                 if (read <= 0) break;
                 Reports++;
                 LastReportId = report[0];
+                if (read > 56) Raw[path] = $"id={report[0]:x2} tamanho={read} bt={bluetooth} b52-56={Convert.ToHexString(report, 52, 5)}";
                 if (ParseSony(report.AsSpan(0, read), dualSense, bluetooth) is not { } state) continue;
                 Understood++;
                 Update(device, state);
@@ -304,6 +329,7 @@ public sealed class Controllers : IDisposable
         [DllImport("hid.dll")] private static extern void HidD_GetHidGuid(out Guid guid);
         [DllImport("hid.dll")] public static extern bool HidD_GetAttributes(SafeFileHandle device, ref Attributes attributes);
         [DllImport("hid.dll")] public static extern bool HidD_GetFeature(SafeFileHandle device, byte[] report, int length);
+        [DllImport("hid.dll")] public static extern bool HidD_GetSerialNumberString(SafeFileHandle device, byte[] buffer, int length);
         [DllImport("setupapi.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SetupDiGetClassDevs(ref Guid guid, IntPtr enumerator, IntPtr parent, int flags);
         [DllImport("setupapi.dll")] private static extern bool SetupDiEnumDeviceInterfaces(IntPtr set, IntPtr info, ref Guid guid, int index, ref InterfaceData data);
         [DllImport("setupapi.dll", CharSet = CharSet.Unicode)] private static extern bool SetupDiGetDeviceInterfaceDetail(IntPtr set, ref InterfaceData data, IntPtr detail, int size, out int required, IntPtr info);

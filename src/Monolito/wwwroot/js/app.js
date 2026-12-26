@@ -1267,14 +1267,43 @@ function findUpdate() {
 }
 
 /* ---------- Central de controle ---------- */
+// cartão grande de um controle: desenho, ligação e bateria
+function padCard(pad, number) {
+  const card = el('div', 'ccpad'), art = el('div', 'art'), text = el('div', 'about');
+  art.innerHTML = PADART;
+  text.append(el('strong', '', pad.name), el('span', '', `Controle ${number} · ${pad.wireless ? 'sem fio' : 'no cabo'}`));
+  if (pad.battery == null) text.append(el('em', '', 'Bateria não informada'));
+  else {
+    const low = pad.battery <= 20;
+    const level = el('div', 'level' + (pad.charging ? ' charging' : low ? ' low' : ''));
+    for (let i = 0; i < 10; i++) level.append(el('i', i < Math.ceil(pad.battery / 10) ? 'on' : ''));
+    const note = pad.charging ? (pad.battery >= 100 ? 'Carregada' : 'Carregando') : low ? 'Ligue o cabo' : 'Bateria';
+    const line = el('em');
+    line.append(el('b', '', pad.battery + '%'), document.createTextNode(note));
+    text.append(line, level);
+  }
+  card.append(art, text);
+  return card;
+}
 function openControl() {
   const ov = openOverlay({ cls: 'shadow', hints: [['ok', 'Escolher'], ['back', 'Fechar']] });
   const bar = el('div', 'cc'), status = el('div', 'ccinfo');
   const day = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
-  status.append(el('span', '', day[0].toUpperCase() + day.slice(1)));
-  for (const pad of window.pads?.() || [])
-    status.append(el('span', '', pad.name + (pad.battery == null ? '' : ` · bateria ${pad.battery}%`) + (pad.charging ? ' (carregando)' : '')));
+  const cards = el('div', 'ccpads');
+  status.append(el('span', 'ccday', day[0].toUpperCase() + day.slice(1)), cards, el('small', 'cchint', 'Deslize para baixo no touchpad para fechar'));
   ov.root.append(bar, status);
+  // redesenha só quando muda: cabo, Bluetooth ou bateria, com a tela aberta
+  let shown;
+  ov.pads = () => {
+    const pads = window.pads?.() || [];
+    const now = JSON.stringify(pads);
+    if (now === shown) return;
+    shown = now;
+    cards.textContent = '';
+    pads.forEach((pad, i) => cards.append(padCard(pad, i + 1)));
+    if (!pads.length) cards.append(el('p', 'ccnone', 'Nenhum controle conectado'));
+  };
+  ov.pads();
   const playing = state.games.find(g => g.id === state.running);
   const button = (name, label, action) => {
     const b = el('button', 'ccb');
