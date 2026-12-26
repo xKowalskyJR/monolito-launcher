@@ -133,6 +133,19 @@ public sealed class GameRunner
     public static bool IsWeb(string path) =>
         path.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || path.StartsWith("http://", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Abre o launcher próprio do jogo, sem contar como tempo de jogo.</summary>
+    public static void OpenLauncher(Game game)
+    {
+        var path = game.LauncherPath?.Trim() ?? "";
+        if (!IsWeb(path) && !File.Exists(path))
+            throw new InvalidOperationException("Não achei o launcher deste jogo. Edite o jogo e escolha o arquivo de novo.");
+        Process.Start(new ProcessStartInfo(path, game.LauncherArgs ?? "")
+        {
+            UseShellExecute = true,
+            WorkingDirectory = IsWeb(path) ? "" : System.IO.Path.GetDirectoryName(path),
+        })?.Dispose();
+    }
+
     public static void Open(string target) =>
         Process.Start(new ProcessStartInfo(target) { UseShellExecute = true })?.Dispose();
 

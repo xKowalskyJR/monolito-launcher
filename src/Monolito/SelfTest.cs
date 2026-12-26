@@ -252,6 +252,34 @@ public sealed class SelfTest(MainForm form, string output)
         await Shot("09-cadastro");
         await Press("back");
 
+        // editar: launcher próprio, linha de comando e prévia
+        var marker = Path.Combine(output, "launcher-aberto.txt");
+        File.Delete(marker);
+        var script = Path.Combine(output, "launcher-falso.bat");
+        File.WriteAllText(script, $"@echo %1> \"{marker}\"\r\n");
+        var mine = form.Store.Upsert(new Game { Title = "Com launcher", Path = script, LauncherPath = script, LauncherArgs = "-do-launcher" });
+        Check("launcher próprio: salva junto do jogo", new Store(form.Store.DataDir).Find(mine.Id) is { LauncherArgs: "-do-launcher" });
+        await Js($"refresh({JsonSerializer.Serialize(form.Store.Visible, Store.Json)})");
+        await Js($"openOptions(state.games.find(g => g.id === '{mine.Id}'))");
+        Check("launcher próprio: aparece Abrir launcher no menu", await True("[...document.querySelectorAll('.side .item')].some(b => b.textContent === 'Abrir launcher')"));
+        await Press("back");
+        await Js($"Bridge.call('openLauncher', {{ id: '{mine.Id}' }})");
+        Check("launcher próprio: abre com a linha de comando dele", await Until(() => File.Exists(marker), 10) && File.ReadAllText(marker).Trim() == "-do-launcher");
+        await Js($"state.device = 'key'; openEditor(state.games.find(g => g.id === '{mine.Id}'))");
+        await Task.Delay(700);
+        Check("editar: mostra os campos do launcher e a prévia", await True("document.querySelectorAll('.editor input.field').length === 5 && document.querySelector('.preview strong').textContent === 'Com launcher'"));
+        await Shot("09a-editar");
+        await Press("right", "right", "right");
+        Check("editar: direita chega no Salvar", await True("document.querySelector('.editor .group .item.focus')"));
+        await Press("left");
+        Check("editar: esquerda volta para o formulário", await True("document.querySelector('.editor .form .focus')"));
+        await Js("[...document.querySelectorAll('.editor .item')].find(b => /launcher próprio/.test(b.textContent)).click()");
+        await Press("options");
+        Check("editar: desmarcar o launcher e salvar tira a opção", await WaitFor($"!overlays.length && !state.games.find(g => g.id === '{mine.Id}').launcherPath", 5));
+        form.Store.Games.RemoveAll(g => g.Id == mine.Id);
+        form.Store.SaveGames();
+        await Js($"refresh({JsonSerializer.Serialize(form.Store.Visible, Store.Json)})");
+
         // cadastro: digitar o nome já traz as capas
         await Js("state.device = 'key'; openEditor(null)");
         await Js("const n = overlays.at(-1).root.querySelector('input'); n.value = 'Portal 2'; n.oninput(); n.blur()");

@@ -242,6 +242,32 @@ body.idle *{animation-play-state:paused!important}
 /* durante o círculo é só preto: sem dicas nem versão por cima */
 body:has(.ov.launching:not(.leaving)) :is(#hints,#ver,#toast,#padtoast){opacity:0;transition:opacity .4s .8s}
 
+/* ---------- Editar jogo ---------- */
+.editor{position:absolute;left:calc(50% - 650px);width:1300px;top:112px;bottom:70px;display:flex;gap:36px}
+.editor .form{position:static;flex:1;min-width:0;display:flex;flex-direction:column;gap:8px;padding:6px 14px 24px}
+.editor h4{font-size:14px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;opacity:.55;margin:18px 0 0 4px}
+.editor h4:first-child{margin-top:0}
+.filerow{display:flex;gap:10px;flex:none}
+.filerow input{flex:1;min-width:0}
+.item.small{width:auto;min-height:52px;font-size:18px;justify-content:center}
+.item.small span:last-child,.editor aside .item span:last-child{display:none}
+.launcherbox{display:flex;flex-direction:column;gap:8px;flex:none;padding:14px 18px 18px;border-radius:16px;border:1px solid #ffffff24;background:#ffffff08}
+.launcherbox[hidden]{display:none}
+.editor aside{width:400px;flex:none;display:flex;flex-direction:column;gap:14px}
+.preview{position:relative;height:430px;border-radius:22px;overflow:hidden;background:#141926;border:1px solid #ffffff1f;display:flex;flex-direction:column;justify-content:flex-end;align-items:flex-start;gap:14px;padding:28px}
+.preview .bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.preview::before{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#070a12 4%,#070a1200 70%);z-index:1}
+.preview>:not(.bg){position:relative;z-index:2}
+.preview .thumb{width:118px;height:118px;border-radius:22px;overflow:hidden;box-shadow:0 14px 30px #000a;background:#222a3a}
+.preview .thumb img{width:100%;height:100%;object-fit:cover}
+.preview .thumb .label{width:100%;height:100%;display:grid;place-items:center;text-align:center;padding:8px;font-size:16px;font-weight:600}
+.preview .logo{max-width:240px;max-height:90px}
+.preview strong{font-size:28px;font-weight:300;line-height:1.15}
+.editor .group{display:flex;flex-direction:column;gap:10px}
+.editor .group .item{justify-content:center}
+.item.primary{background:var(--accent)}
+.item.primary.focus{background:#fff}
+
 /* ---------- Movimento ---------- */
 .tile img,.card .pic img{transition:scale .45s var(--ease)}
 .card .pic{transition:box-shadow .2s}
@@ -264,7 +290,7 @@ body:not(.pad) #play.focus:hover,body:not(.pad) #more.focus:hover{background:#ff
 #rowtitle.in{animation-duration:.45s}
 #hero.in #herologo{animation:enter .5s var(--ease) backwards}
 #hero.in #actions{animation:enter .5s .07s var(--ease) backwards}
-.grid .card,.panel>*,.side .item,.cc .ccb{animation:enter .36s var(--ease) backwards;animation-delay:calc(var(--i,0)*28ms)}
+.grid .card,.panel>*,.form>*,.side .item,.cc .ccb{animation:enter .36s var(--ease) backwards;animation-delay:calc(var(--i,0)*28ms)}
 .results:not(.art) .card{animation:none}
 @keyframes enter{from{opacity:0;translate:0 16px}}
 .ov.leaving{animation:leave .19s ease forwards;pointer-events:none}

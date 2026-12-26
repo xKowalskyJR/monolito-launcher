@@ -12,6 +12,8 @@ public sealed class Game
     public string? Path { get; set; }
     public string? Args { get; set; }
     public string? InstallDir { get; set; }
+    public string? LauncherPath { get; set; } // launcher próprio do jogo, aberto à parte
+    public string? LauncherArgs { get; set; }
     public string? Cover { get; set; }
     public string? Hero { get; set; }
     public string? Logo { get; set; }
@@ -105,6 +107,8 @@ public sealed class Store
         {
             game.Path = incoming.Path?.Trim().Trim('"');
             game.Args = incoming.Args?.Trim();
+            game.LauncherPath = incoming.LauncherPath?.Trim().Trim('"');
+            game.LauncherArgs = incoming.LauncherArgs?.Trim();
         }
         game.Cover = incoming.Cover;
         game.Hero = incoming.Hero;

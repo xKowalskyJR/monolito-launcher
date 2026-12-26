@@ -279,7 +279,7 @@ function moveFocus(ov, dir) {
   const sign = dir === 'left' || dir === 'up' ? -1 : 1;
   let best, score = Infinity;
   // dentro de uma lista que rola, procura primeiro nela; só depois no resto da tela
-  const scroll = ov.focused.closest('.scroll');
+  const scroll = ov.focused.closest('.scroll, .group');
   const inside = scroll && !horizontal && list.some(n => {
     const r = n.getBoundingClientRect();
     return n !== ov.focused && scroll.contains(n) && (r.y + r.height / 2 - (a.y + a.height / 2)) * sign >= 4;
@@ -298,7 +298,10 @@ function moveFocus(ov, dir) {
     if (total < score) { score = total; best = node; }
   }
   if (best) return setFocus(ov, best);
-  // nada mais acima: mostra o topo da tela, que não tem nada para selecionar
+  if (horizontal && ov.root.querySelector('.editor')) {
+    const other = list.find(n => !!n.closest('.group') === (dir === 'right') && !ov.focused.closest(dir === 'right' ? '.group' : '.form'));
+    if (other) return setFocus(ov, other);
+  }  // nada mais acima: mostra o topo da tela, que não tem nada para selecionar
   if (dir === 'up') ov.focused.closest('.scroll')?.scrollTo({ top: 0 });
 }
 
@@ -405,6 +408,7 @@ function openOptions(game) {
   const playing = state.running === game.id;
   const first = item(ov, side, playing ? 'Continuar jogando' : 'Jogar', '', () => { done(); launch(game); });
   if (playing) item(ov, side, 'Fechar o jogo', '', () => confirmBox(`Fechar "${game.title}"? O que não foi salvo no jogo pode se perder.`, 'Fechar o jogo', () => { done(); ask('closeGame'); }), 'danger');
+  if (game.launcherPath) item(ov, side, 'Abrir launcher', '', () => { done(); ask('openLauncher', { id: game.id }); });
   item(ov, side, 'Informações do jogo', '', () => { done(); openInfo(game); });
   if (canFolder(game)) item(ov, side, 'Abrir pasta do jogo', '', () => { done(); ask('openFolder', { id: game.id }); });
   item(ov, side, game.favorite ? 'Tirar dos favoritos' : 'Favoritar', '', () => save({ favorite: !game.favorite }));
@@ -454,6 +458,7 @@ function openInfo(game) {
     return b;
   };
   const first = button(state.running === game.id ? 'Continuar' : 'Jogar', () => { closeOverlay(ov); launch(game); });
+  if (game.launcherPath) button('Abrir launcher', () => ask('openLauncher', { id: game.id }));
   if (canFolder(game)) button('Abrir pasta', () => ask('openFolder', { id: game.id }));
   text.append(stats, where, buttons);
   box.append(icon_, text);
@@ -483,31 +488,97 @@ function textField(ov, parent, label, value, onChange) {
 
 function openEditor(original) {
   const g = original ? { ...original } : { title: '', type: 'game', source: 'manual', path: '', args: '' };
-  const ov = openOverlay({ hints: [['ok', 'Escolher'], ['back', 'Cancelar']] });
-  ov.root.append(el('h2', '', original ? 'Editar' : 'Cadastrar jogo'));
-  const panel = el('div', 'scroll panel');
-  ov.root.append(panel);
+  const imported = g.source === 'steam' || g.source === 'epic';
+  const ov = openOverlay({ hints: [['ok', 'Escolher'], ['options', 'Salvar'], ['back', 'Cancelar']] });
+  ov.root.append(el('h2', '', original ? 'Editar jogo' : 'Cadastrar jogo'));
+  const body = el('div', 'editor'), form = el('div', 'scroll form'), side = el('aside');
+  body.append(form, side);
+  ov.root.append(body);
+  const section = text => form.append(el('h4', '', text));
+
+  // prévia: como o jogo vai aparecer na tela inicial
+  const preview = el('div', 'preview'), buttons = el('div', 'group');
+  const draw = () => {
+    preview.textContent = '';
+    if (g.hero) { const bg = el('img', 'bg'); bg.onerror = () => bg.remove(); bg.src = g.hero; preview.append(bg); }
+    const tile = el('div', 'thumb');
+    picture({ ...g, title: g.title || 'Novo jogo' }, tile);
+    preview.append(tile);
+    const name = el('strong', '', g.title || 'Novo jogo');
+    if (g.logo) {
+      const logo = el('img', 'logo');
+      name.hidden = true;
+      logo.onerror = () => { logo.remove(); name.hidden = false; };
+      logo.src = g.logo;
+      preview.append(logo);
+    }
+    preview.append(name);
+  };
+  side.append(preview, buttons);
 
   let covers;
-  const title = textField(ov, panel, 'Nome', g.title, v => { g.title = v; covers.later(); });
-  const imported = g.source === 'steam' || g.source === 'epic';
-  let pathInput;
-  if (!imported) {
-    pathInput = textField(ov, panel, 'Programa do jogo (.exe ou atalho)', g.path, v => g.path = v);
-    item(ov, panel, 'Procurar no computador…', '', async () => {
+  // campo de arquivo com o botão "Procurar" do lado
+  const fileField = (parent, label, key, picked) => {
+    const input = textField(ov, parent, label, g[key], v => g[key] = v);
+    const row = el('div', 'filerow');
+    parent.insertBefore(row, input);
+    row.append(input);
+    // caminho comprido: mostra o fim, onde está o nome do arquivo
+    const showEnd = () => requestAnimationFrame(() => input.scrollLeft = input.scrollWidth);
+    input.addEventListener('blur', showEnd);
+    showEnd();
+    item(ov, row, 'Procurar…', '', async () => {
       const r = await Bridge.call('pickFile', { kind: 'exe' });
       if (!r.path) return;
-      g.path = pathInput.value = r.path;
+      g[key] = input.value = r.path;
+      showEnd();
+      picked?.(r);
+    }, 'small');
+  };
+
+  section('Jogo');
+  const title = textField(ov, form, 'Nome', g.title, v => { g.title = v; draw(); covers.later(); });
+
+  section('Como abrir');
+  if (imported) form.append(el('p', 'hint', `Este jogo abre pela ${sourceName(g)}.`));
+  else {
+    fileField(form, 'Arquivo do jogo (.exe, .bat ou atalho)', 'path', r => {
       if (!g.title) g.title = title.value = r.name;
+      draw();
       covers.search();
     });
-    textField(ov, panel, 'Opções de inicialização (opcional)', g.args, v => g.args = v);
+    textField(ov, form, 'Linha de comando (opcional)', g.args, v => g.args = v);
+
+    let hasLauncher = !!g.launcherPath;
+    const toggle = item(ov, form, 'O jogo tem launcher próprio', hasLauncher ? 'Sim' : 'Não', () => {
+      hasLauncher = !hasLauncher;
+      toggle.value_.textContent = hasLauncher ? 'Sim' : 'Não';
+      launcher();
+    });
+    const box = el('div', 'launcherbox');
+    form.append(box);
+    const launcher = () => {
+      box.textContent = '';
+      box.hidden = !hasLauncher;
+      if (!hasLauncher) return;
+      box.append(el('p', 'hint', 'O botão Jogar abre o arquivo de cima. O launcher fica em “Abrir launcher”, no menu do jogo.'));
+      fileField(box, 'Arquivo do launcher', 'launcherPath');
+      textField(ov, box, 'Linha de comando do launcher (opcional)', g.launcherArgs, v => g.launcherArgs = v);
+    };
+    launcher();
+    ov.hasLauncher = () => hasLauncher;
   }
-  covers = coverPicker(ov, panel, g);
-  item(ov, panel, 'Salvar', '', async () => {
+
+  section('Imagens');
+  covers = coverPicker(ov, form, g, draw);
+  form.append(covers.picks);
+
+  const save = async () => {
     g.title = g.title.trim();
     if (!g.title) return toast('Digite o nome');
-    if (!imported && !g.path.trim()) return toast('Escolha o programa do jogo');
+    if (!imported && !g.path?.trim()) return toast('Escolha o arquivo do jogo');
+    if (ov.hasLauncher && !ov.hasLauncher()) g.launcherPath = g.launcherArgs = null;
+    else if (ov.hasLauncher && !g.launcherPath?.trim()) return toast('Escolha o arquivo do launcher');
     const r = await Bridge.call('saveGame', g);
     closeOverlay(ov);
     refresh(r.games);
@@ -515,8 +586,11 @@ function openEditor(original) {
     if (!original && state.settings.onlineArt && !g.cover) {
       Bridge.call('fetchArt', { id: r.id }).then(a => a.found && refresh(a.games)).catch(() => {});
     }
-  });
-  panel.append(covers.picks); // os resultados ficam depois do Salvar, para ele não sumir lá embaixo
+  };
+  item(ov, buttons, 'Salvar', '', save, 'primary');
+  item(ov, buttons, 'Cancelar', '', () => closeOverlay(ov));
+  ov.finish = save;
+  draw();
   setFocus(ov, original ? title : focusables(ov)[2] || title, true);
 }
 
@@ -541,8 +615,7 @@ const SLOTS = [
 ];
 
 // Capas dentro do cadastro: procura pelo nome e já preenche quando o nome bate.
-function coverPicker(ov, panel, g) {
-  panel.append(el('div', 'lbl', 'Imagens do jogo'));
+function coverPicker(ov, panel, g, changed) {
   const note = el('p', 'hint');
   const slots = el('div', 'slots'), picks = el('div', 'picks');
   panel.append(note, slots);
@@ -566,6 +639,7 @@ function coverPicker(ov, panel, g) {
     }));
   }
   const paint = () => {
+    changed?.();
     for (const [key] of SLOTS) {
       shots[key].textContent = '';
       if (g[key]) { const img = el('img'); img.src = g[key]; shots[key].append(img); }

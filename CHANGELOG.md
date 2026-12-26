@@ -1,5 +1,9 @@
 # Versões
 
+## v1.8.0
+- Tela de editar jogo refeita, com prévia do jogo e Salvar sempre à vista.
+- Jogo com launcher próprio: o Jogar abre o arquivo do jogo com a linha de comando, e "Abrir launcher" fica no menu.
+
 ## v1.7.1
 - A atualização reconhece o zip com a versão no nome (`Monolito-portable-X.Y.Z.zip`) e continua aceitando o nome antigo.
 

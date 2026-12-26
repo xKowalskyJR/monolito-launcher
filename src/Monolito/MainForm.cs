@@ -321,6 +321,9 @@ public sealed class MainForm : Form
                 launched.LastPlayed = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
                 _store.SaveGames();
                 return Games();
+            case "openLauncher":
+                GameRunner.OpenLauncher(Target());
+                return new { };
             case "openFolder":
                 var folder = GameRunner.Folder(Target(), _store)
                     ?? throw new InvalidOperationException("Não achei a pasta deste jogo.");
