@@ -217,7 +217,7 @@ public sealed class MainForm : Form
         Core.WebMessageReceived += OnMessage;
         Core.ProcessFailed += (_, _) => BeginInvoke(() => Core.Reload());
 
-        Scan(); // jogos instalados desde a ultima vez aparecem sozinhos
+        if (!Welcome) Scan(); // jogos instalados desde a ultima vez aparecem sozinhos
         SelfTest? test = _selfTest == null ? null : new SelfTest(this, _selfTest);
         if (test != null) await test.PrepareAsync();
         Core.Navigate($"https://{AppHost}/index.html");
@@ -225,6 +225,9 @@ public sealed class MainForm : Form
         if (test != null) _ = test.RunAsync();
         else _controllers.Start();
     }
+
+    // na primeira abertura os jogos só são procurados depois do botão da tela de boas-vindas
+    private bool Welcome => _selfTest == null && _store.FirstRun;
 
     public int Scan()
     {
@@ -287,7 +290,7 @@ public sealed class MainForm : Form
                 // primeira abertura depois de uma atualização
                 var updated = File.Exists(UpdateMark) && File.ReadAllText(UpdateMark) == CurrentVersion;
                 if (updated) File.Delete(UpdateMark);
-                return new { games = _store.Visible, settings = _store.Settings, version = CurrentVersion, updated, pads = _controllers.Snapshot(), running = _runner.Running?.Id };
+                return new { games = _store.Visible, settings = _store.Settings, version = CurrentVersion, updated, pads = _controllers.Snapshot(), running = _runner.Running?.Id, welcome = Welcome };
             case "saveGame":
                 var saved = _store.Upsert(data.Deserialize<Game>(Store.Json)!);
                 return new { games = _store.Visible, id = saved.Id };
@@ -306,6 +309,7 @@ public sealed class MainForm : Form
                 if (settings.Autostart != _store.Settings.Autostart && _selfTest == null) SetAutostart(settings.Autostart);
                 _store.Settings = settings;
                 _store.SaveSettings();
+                _store.FirstRun = false;
                 return new { };
             case "pickFile":
                 var kind = Field("kind");

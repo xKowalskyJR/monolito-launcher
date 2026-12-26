@@ -186,6 +186,17 @@ input.field.focus,input.field:focus{border-color:#fff;background:#ffffff26}
 .rank u{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--accent),#fff)}
 .rank em{font-style:normal;font-size:16px;opacity:.75;min-width:96px;text-align:right}
 .avatars{display:flex;flex-wrap:wrap;gap:14px;flex:none;padding:4px}
+/* boas-vindas (primeira abertura) */
+.ov.welcome{background:radial-gradient(ellipse at 50% 0,#1d2a52,#070a12 70%)}
+.welcome .panel.profile{top:36px;bottom:60px;gap:10px}
+.welcome h1{flex:none;font-size:40px;font-weight:300;text-align:center}
+.welcome p{flex:none;text-align:center;opacity:.65;font-size:19px}
+.welcome .face{flex:none;align-self:center;width:128px;height:128px;border-radius:50%;overflow:hidden;background:var(--accent);display:grid;place-items:center;font-size:54px;font-weight:600;box-shadow:0 0 0 4px #ffffff33}
+.welcome .face img{width:100%;height:100%;object-fit:cover}
+.welcome .avatars{justify-content:center}
+.welcome .profile h3{text-align:center}
+.item.go{justify-content:center;margin-top:14px;font-weight:600;background:#ffffff24}
+.item.go.focus{background:#fff}
 .av{width:86px;height:86px;border-radius:50%;overflow:hidden;background:#ffffff14;border:3px solid transparent;transition:transform .18s var(--ease),border-color .18s,box-shadow .18s}
 .av img{width:100%;height:100%;object-fit:cover;display:block}
 .av.text{font-size:14px;font-weight:600}

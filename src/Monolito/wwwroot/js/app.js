@@ -903,6 +903,77 @@ function paintAvatar(node) {
   node.append(img);
 }
 
+// primeira abertura: nome e foto antes de procurar os jogos
+function openWelcome() {
+  const s = state.settings;
+  s.name = '';
+  const ov = openOverlay({ cls: 'dark welcome', hints: [['ok', 'Escolher']] });
+  ov.locked = true; // só sai pelo botão
+  const panel = el('div', 'scroll panel profile');
+  ov.root.append(panel);
+  const face = el('div', 'face');
+  panel.append(el('h1', '', 'Boas-vindas ao monólito'), el('p', '', 'Como você quer aparecer?'), face);
+  const paint = () => {
+    paintAvatar(face);
+    avatars.querySelectorAll('button').forEach(b => b.classList.toggle('on', (b.dataset.src || null) === (s.photo || null)));
+  };
+  const name = textField(ov, panel, 'Seu nome', '', v => { s.name = v.trim(); paint(); });
+  name.placeholder = 'Jogador';
+  name.maxLength = 24;
+
+  panel.append(el('h3', '', 'Sua foto'));
+  const avatars = el('div', 'avatars');
+  panel.append(avatars);
+  const choice = (node, src, label, action) => {
+    node.title = label;
+    if (src) node.dataset.src = src;
+    avatars.append(focusable(ov, node, () => { Sound.play('select'); action(); }));
+  };
+  for (const src of AVATARS) {
+    const b = el('button', 'av'), img = el('img');
+    img.src = src;
+    b.append(img);
+    choice(b, src, src.split('/').pop().replace('.svg', ''), () => { s.photo = src; paint(); });
+  }
+  const own = el('button', 'av text', 'Sua foto');
+  choice(own, 'arquivo', 'Escolher uma foto do computador', async () => {
+    const r = await Bridge.call('pickFile', { kind: 'image' });
+    if (!r.url) return;
+    s.photo = own.dataset.src = r.url;
+    paint();
+  });
+  choice(el('button', 'av text', 'Inicial'), null, 'Usar a letra do nome', () => { s.photo = null; paint(); });
+
+  let busy = false;
+  const go = el('button', 'item go', 'Continuar e procurar jogos');
+  panel.append(focusable(ov, go, async () => {
+    if (busy) return;
+    busy = true;
+    go.textContent = 'Procurando jogos…';
+    Sound.play('select');
+    try {
+      s.name ||= 'Jogador';
+      applySettings();
+      await Bridge.call('saveSettings', s);
+      const r = await Bridge.call('rescan');
+      refresh(r.games);
+      state.index = firstIndex();
+      buildRow();
+      render();
+      closeOverlay(ov);
+      const count = r.games.length;
+      toast(count ? `${count} ${count === 1 ? 'jogo encontrado' : 'jogos encontrados'}` : 'Nenhum jogo encontrado. Adicione pelo botão +');
+    } catch (e) {
+      busy = false;
+      go.textContent = 'Continuar e procurar jogos';
+      toast(e.message);
+    }
+  }));
+  paint();
+  setFocus(ov, name, true);
+  if (state.device === 'key') name.focus();
+}
+
 function openProfile() {
   const ov = openOverlay({ hints: [['page', 'Subir e descer'], ['ok', 'Escolher'], ['back', 'Voltar']] });
   const panel = el('div', 'scroll panel profile');
@@ -1265,7 +1336,7 @@ function command(cmd) {
     if (ov.sort && cmd === 'search') return ov.sort();
     if (cmd === 'prev' || cmd === 'next') return pageScroll(ov, cmd === 'prev' ? -1 : 1);
     if (cmd === 'ok') return ov.focused?.click();
-    if (cmd === 'back') { Sound.play('back'); return closeOverlay(ov); }
+    if (cmd === 'back') { if (ov.locked) return; Sound.play('back'); return closeOverlay(ov); }
     if (cmd === 'search' && ov.erase) return ov.erase();
     if (cmd === 'options') {
       if (ov.finish) return ov.finish();
@@ -1375,6 +1446,7 @@ async function start() {
   state.index = firstIndex();
   buildRow();
   render();
+  if (data.welcome) openWelcome();
 
   const found = findUpdate();
   Bridge.on('update', showProgress);

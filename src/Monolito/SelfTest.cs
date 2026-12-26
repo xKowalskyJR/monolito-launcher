@@ -84,6 +84,7 @@ public sealed class SelfTest(MainForm form, string output)
         {
             Units();
             await UpdateChecks();
+            Check("boas-vindas: só na primeira abertura", FirstRunDetected(Path.Combine(output, "primeira")));
             await Interface();
             await Pads();
             await Controller();
@@ -212,6 +213,15 @@ public sealed class SelfTest(MainForm form, string output)
         await Task.Delay(1000);
     }
 
+    private static bool FirstRunDetected(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        var before = new Store(dir);
+        if (!before.FirstRun) return false;
+        before.SaveGames();
+        return !new Store(dir).FirstRun;
+    }
+
     private async Task Interface()
     {
         Check("tela carregou", await WaitFor("window.appReady"));
@@ -226,6 +236,14 @@ public sealed class SelfTest(MainForm form, string output)
         _report.AppendLine("     jogos encontrados: " + string.Join(", ", form.Store.Visible.Where(g => g.Type == "game").Select(g => g.Title)));
         Check("relógio com o dia e o mês inteiros", await True("/^\\d\\d:\\d\\d$/.test(document.querySelector('#clock b').textContent) && /^\\S{3}, \\d{1,2} (jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)$/.test(document.querySelector('#clock small').textContent)"));
         await Shot("01-inicio");
+        await Js("openWelcome()");
+        await Task.Delay(600);
+        Check("boas-vindas: pede nome e foto", await True("!!document.querySelector('.welcome input.field') && document.querySelectorAll('.welcome .avatars button').length === 14"));
+        await Shot("00-boas-vindas");
+        await Js("command('back')");
+        Check("boas-vindas: voltar não pula a tela", await True("!!document.querySelector('.welcome:not(.leaving)')"));
+        await Js("(() => { const i = document.querySelector('.welcome input'); i.value = 'Jogador'; i.dispatchEvent(new Event('input')); document.querySelector('.welcome .go').click(); })()");
+        Check("boas-vindas: continuar salva o nome e fecha", await WaitFor("!document.querySelector('.welcome') && state.settings.name === 'Jogador'", 10));
 
         var start = await Js("state.index");
         await Press("right");

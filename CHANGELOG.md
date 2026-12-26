@@ -1,5 +1,8 @@
 # Versões
 
+## v1.10.0
+- Primeira abertura com tela de boas-vindas: nome, foto e o botão "Continuar e procurar jogos".
+
 ## v1.9.1
 - Bem menos processador com o launcher aberto, parado ou minimizado, e menos memória fora de foco.
 - Fundo com movimento leve, mostrando que o launcher está aberto.

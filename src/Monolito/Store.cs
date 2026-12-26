@@ -60,6 +60,8 @@ public sealed class Store
     public string ArtDir { get; }
     public List<Game> Games { get; private set; }
     public Settings Settings { get; set; }
+    /// <summary>Nada salvo ainda: a tela de boas-vindas aparece antes de procurar jogos.</summary>
+    public bool FirstRun { get; set; }
 
     public Store(string dataDir)
     {
@@ -68,6 +70,7 @@ public sealed class Store
         Directory.CreateDirectory(ArtDir);
         _libraryFile = System.IO.Path.Combine(dataDir, "library.json");
         _settingsFile = System.IO.Path.Combine(dataDir, "settings.json");
+        FirstRun = !File.Exists(_libraryFile) && !File.Exists(_settingsFile);
         Games = Load<List<Game>>(_libraryFile) ?? [];
         Settings = Load<Settings>(_settingsFile) ?? new Settings();
     }
