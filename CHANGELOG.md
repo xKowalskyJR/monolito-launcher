@@ -1,5 +1,8 @@
 # Versões
 
+## v1.12.1
+- A luz do controle não engasga mais a troca de jogo: a cor muda quando você para no jogo.
+
 ## v1.12.0
 - A luz do DualSense e do DualShock 4 fica na cor do jogo selecionado.
 - Lembrete de pausa depois de um tempo jogando, mesmo com o launcher em segundo plano.

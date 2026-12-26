@@ -128,13 +128,13 @@ function setBackground(item) {
 }
 
 let shownKey = '';
-// a luz do controle acompanha o jogo selecionado (espera parar de passar pela fileira)
+// a luz do controle acompanha o jogo selecionado, só depois de parar nele: trocando rápido não manda nada
 let lightTimer, lightId;
 function padLight(id) {
   if (id === lightId) return;
   lightId = id;
   clearTimeout(lightTimer);
-  lightTimer = setTimeout(() => Bridge.call('padLight', { id }).catch(() => {}), 250);
+  lightTimer = setTimeout(() => Bridge.call('padLight', { id }).catch(() => {}), 900);
 }
 function renderHero() {
   const item = current();

@@ -7,7 +7,7 @@ namespace Monolito;
 public static class PadLight
 {
     /// <summary>Monta o relatório de saída que troca só a cor, sem mexer em vibração nem gatilhos.</summary>
-    public static byte[] Report(bool dualSense, bool bluetooth, Color color, int length)
+    public static byte[] Report(bool dualSense, bool bluetooth, Color color, int length, bool setup = true)
     {
         var size = bluetooth ? 78 : dualSense ? 48 : 32;
         var r = new byte[Math.Max(size, length)];
@@ -17,8 +17,11 @@ public static class PadLight
             if (bluetooth) { r[0] = 0x31; r[2] = 0x10; at = 3; }
             else { r[0] = 0x02; at = 1; }
             r[at + 1] = 0x04;   // só a barra de luz
-            r[at + 38] = 0x02;  // assume o lugar do azul que o controle mostra ao ligar
-            r[at + 41] = 0x02;
+            if (setup)          // uma vez por conexão: assume o lugar do azul que o controle mostra ao ligar
+            {
+                r[at + 38] = 0x02;
+                r[at + 41] = 0x02;
+            }
             r[at + 44] = color.R; r[at + 45] = color.G; r[at + 46] = color.B;
         }
         else

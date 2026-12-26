@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <ApplicationIcon>monolito.ico</ApplicationIcon>
-    <Version>1.12.0</Version>
+    <Version>1.12.1</Version>
     <Product>Monólito Launcher</Product>
     <SatelliteResourceLanguages>pt-BR</SatelliteResourceLanguages>
     <!-- o programa distribuído não carrega o caminho da pasta de quem compilou -->

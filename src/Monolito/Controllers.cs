@@ -39,7 +39,15 @@ public sealed class Controllers : IDisposable
     public readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Raw = new();
 
     // controles Sony ligados agora, para trocar a cor da barra de luz
-    private readonly Dictionary<string, (bool DualSense, bool Bluetooth)> _lights = [];
+    // o acesso de escrita fica aberto e a preparação é feita uma vez só: repetir a cada jogo engasgava o controle
+    private sealed class Light(bool dualSense, bool bluetooth)
+    {
+        public readonly bool DualSense = dualSense, Bluetooth = bluetooth;
+        public SafeFileHandle? Writer;
+        public int Length;
+        public bool Ready, Gone;
+    }
+    private readonly Dictionary<string, Light> _lights = [];
     private Color? _light;
     private readonly object _writing = new();
     /// <summary>Quantos controles aceitaram a última cor (diagnóstico).</summary>
@@ -47,26 +55,35 @@ public sealed class Controllers : IDisposable
 
     public void SetLight(Color color)
     {
-        (string Path, bool DualSense, bool Bluetooth)[] pads;
+        (string Path, Light Pad)[] pads;
         lock (_lock)
         {
             if (_light == color) return;
             _light = color;
-            pads = _lights.Select(p => (p.Key, p.Value.DualSense, p.Value.Bluetooth)).ToArray();
+            pads = _lights.Select(p => (p.Key, p.Value)).ToArray();
         }
         Task.Run(() =>
         {
-            lock (_writing) Lit = pads.Count(p => Paint(p.Path, p.DualSense, p.Bluetooth, color));
+            lock (_writing) Lit = pads.Count(p => Paint(p.Path, p.Pad, color));
         });
     }
 
-    // abre um acesso próprio para escrever: o da leitura está sempre ocupado esperando o controle
-    private static bool Paint(string path, bool dualSense, bool bluetooth, Color color)
+    // acesso próprio para escrever: o da leitura está sempre ocupado esperando o controle
+    private static bool Paint(string path, Light pad, Color color)
     {
-        using var handle = Hid.Open(path);
-        if (handle.IsInvalid) return false;
-        var report = PadLight.Report(dualSense, bluetooth, color, Hid.OutputLength(handle));
-        return Hid.WriteFile(handle, report, report.Length, out _, IntPtr.Zero);
+        if (pad.Gone) return false;
+        if (pad.Writer == null)
+        {
+            var handle = Hid.Open(path);
+            if (handle.IsInvalid) { handle.Dispose(); return false; }
+            pad.Writer = handle;
+            pad.Length = Hid.OutputLength(handle);
+        }
+        var report = PadLight.Report(pad.DualSense, pad.Bluetooth, color, pad.Length, setup: !pad.Ready);
+        if (Hid.WriteFile(pad.Writer, report, report.Length, out _, IntPtr.Zero)) return pad.Ready = true;
+        pad.Writer.Dispose();
+        pad.Writer = null;
+        return false;
     }
 
     public event Action<PadSnapshot>? Changed;
@@ -193,8 +210,9 @@ public sealed class Controllers : IDisposable
             }
             Update(device, PadState.Empty, handle);
             Color? light;
-            lock (_lock) { _lights[path] = (dualSense, bluetooth); light = _light; }
-            if (light is { } color) lock (_writing) Paint(path, dualSense, bluetooth, color);
+            var lamp = new Light(dualSense, bluetooth);
+            lock (_lock) { _lights[path] = lamp; light = _light; }
+            if (light is { } color) lock (_writing) Paint(path, lamp, color);
             var report = new byte[1024];
             while (!_stop)
             {
@@ -214,7 +232,9 @@ public sealed class Controllers : IDisposable
         }
         finally
         {
-            lock (_lock) _lights.Remove(path);
+            Light? gone;
+            lock (_lock) _lights.Remove(path, out gone);
+            if (gone != null) lock (_writing) { gone.Gone = true; gone.Writer?.Dispose(); }
             Remove(path);
         }
     }

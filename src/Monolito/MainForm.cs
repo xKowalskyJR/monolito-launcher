@@ -406,7 +406,11 @@ public sealed class MainForm : Form
                 if (_store.Settings.PadLight)
                 {
                     var shownGame = _store.Find(Field("id"));
-                    _controllers.SetLight(shownGame != null ? PadLight.Of(shownGame, _store.ArtDir) : ColorTranslator.FromHtml(_store.Settings.Color));
+                    // abrir a capa fora da linha principal: ela também entrega os comandos do controle
+                    var art = _store.ArtDir;
+                    var profile = ColorTranslator.FromHtml(_store.Settings.Color);
+                    var tint = shownGame == null ? profile : await Task.Run(() => PadLight.Of(shownGame, art));
+                    _controllers.SetLight(tint);
                 }
                 return new { };
             case "setPlaytime":
